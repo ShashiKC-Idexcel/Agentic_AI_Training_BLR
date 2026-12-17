@@ -1,0 +1,6 @@
+# mcp 2.0 removed mcp.server.fastmcp; this server uses the 1.x API.
+# Same pattern as collateral_agent_src/mcp/read/requirements.txt
+mcp<2
+anyio<5
+# Our tools call the LOS API directly with httpx (not requests like the Lambda-based agents)
+httpx
