@@ -1,4 +1,4 @@
-"""Offline tests for Team 2 Collateral capstone — run before every deploy.
+﻿"""Offline tests for Team 2 Collateral capstone â€” run before every deploy.
 
     cd teams/team-2/capstone
     pytest tests -q
@@ -26,7 +26,7 @@ import pytest
 CAPSTONE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(CAPSTONE / "mcp"))
 
-import server  # noqa: F401 — registers all tools
+import server  # noqa: F401 â€” registers all tools
 from mcp_instance import mcp
 from tools import crud_tools, read_tools
 
@@ -60,7 +60,7 @@ def test_all_tools_registered():
 def test_every_tool_takes_auth_token():
     for t in asyncio.run(mcp.list_tools()):
         props = t.inputSchema.get("properties", {})
-        assert "auth_token" in props, f"'{t.name}' cannot receive the user token — add auth_token: str = ''"
+        assert "auth_token" in props, f"'{t.name}' cannot receive the user token â€” add auth_token: str = ''"
 
 
 def test_every_tool_has_real_description():
@@ -265,7 +265,7 @@ def test_create_collateral_subtype_derives_discount():
     result = asyncio.run(mcp.call_tool("create_collateral_subtype", {
         "main_type_id": 1000012,
         "sub_type_name": "Test Subtype",
-        "ltv": 75,  # no policy_discount — should auto-derive 25
+        "ltv": 75,  # no policy_discount â€” should auto-derive 25
         "recovery_rate": 68.0,
         "auth_token": "tok",
     }))
@@ -276,8 +276,8 @@ def test_create_collateral_subtype_derives_discount():
 
 
 def test_create_collateral_subtype_requires_recovery_rate():
-    # recovery_rate has NO default — FastMCP enforces it via Pydantic before calling the function
-    # This raises a ToolError (stronger than a dict error — model MUST provide it)
+    # recovery_rate has NO default â€” FastMCP enforces it via Pydantic before calling the function
+    # This raises a ToolError (stronger than a dict error â€” model MUST provide it)
     from mcp.server.fastmcp.exceptions import ToolError
     with pytest.raises(ToolError) as exc_info:
         asyncio.run(mcp.call_tool("create_collateral_subtype", {
@@ -309,7 +309,7 @@ def test_create_collateral_subtype_defaults_lien_limit_to_first():
         "sub_type_name": "Test Subtype",
         "ltv": 75,
         "recovery_rate": 68.0,
-        # max_lien_limit not provided — should default to 1st
+        # max_lien_limit not provided â€” should default to 1st
         "auth_token": "tok",
     }))
     data = json.loads(result[0].text)
@@ -346,7 +346,7 @@ def test_create_collateral_validates_negative_value():
 def test_derive_type_code():
     assert crud_tools._derive_type_code("Commercial Real Estate") == "commercial_real_estate"
     assert crud_tools._derive_type_code("Equipment & Machinery") == "equipment__machinery"
-    assert crud_tools._derive_type_code("123 Test Type") == "test_type"  # leading digits stripped → no leading _
+    assert crud_tools._derive_type_code("123 Test Type") == "test_type"  # leading digits stripped â†’ no leading _
 
 
 def test_validate_ltv_discount():
@@ -476,7 +476,7 @@ def test_delete_collateral_missing_id():
 
 
 def test_all_10_tools_registered():
-    """Verify all 10 tools are present — 5 read + 5 write."""
+    """Verify all 10 tools are present â€” 5 read + 5 write."""
     names = tool_names()
     read_tools_expected = {
         "list_collateral_types", "get_collateral_subtypes",
@@ -492,7 +492,7 @@ def test_all_10_tools_registered():
     assert not missing, f"Missing tools: {missing}"
     assert len(names) >= 10, f"Expected 10+ tools, got {len(names)}"
 
-from tools import search_tools  # noqa: F401 — registers list_collaterals
+from tools import search_tools  # noqa: F401 â€” registers list_collaterals
 
 
 # =============================================================================
@@ -729,7 +729,7 @@ class TestTokenHiding:
             r"\n?Token:\s*[`]?[a-f0-9]{8,32}[`]?\s*",
             re.IGNORECASE | re.MULTILINE,
         )
-        text = "Here is the preview.\n\nToken: a1b2c3d4e5f6a1b2"
+        text = "Here is the preview.\n\nToken: 0000000011111111"
         result = _TOKEN_LINE_RE.sub("", text).strip()
         assert "Token:" not in result
         assert "Here is the preview." in result
@@ -741,7 +741,7 @@ class TestTokenHiding:
             r"\n?Token:\s*[`]?[a-f0-9]{8,32}[`]?\s*",
             re.IGNORECASE | re.MULTILINE,
         )
-        text = "Preview shown.\n```\nToken: a1b2c3d4e5f6a1b2\n```"
+        text = "Preview shown.\n```\nToken: 0000000011111111\n```"
         result = _TOKEN_LINE_RE.sub("", text).strip()
         assert "Token:" not in result
         assert "Preview shown." in result
@@ -756,3 +756,4 @@ class TestTokenHiding:
         text = "No token here, just a table."
         result = _TOKEN_LINE_RE.sub("", text).strip()
         assert result == text
+

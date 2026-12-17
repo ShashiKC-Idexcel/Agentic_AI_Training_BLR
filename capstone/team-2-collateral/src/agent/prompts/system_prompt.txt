@@ -91,7 +91,7 @@ General rules:
 
 IMPORTANT -- When showing any write preview, you MUST end your response with this exact line:
 Token: [paste the exact confirmationToken value from the tool result]
-Example: Token: a1b2c3d4e5f6a1b2
+Example: Token: 0000000011111111
 This token is required -- without it you cannot execute the confirmed write on the next turn.
 
 ## Limits and Scope
