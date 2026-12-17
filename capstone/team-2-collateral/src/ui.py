@@ -6,6 +6,12 @@ Run:
 
 Dependencies: streamlit boto3 python-dotenv
 No los_agents_common needed -- the UI is a pure thin client over the deployed AgentCore Runtime.
+
+Session memory:
+  Conversation history is prepended as plain text to each prompt so the agent can see
+  prior exchanges. The agent is instructed to include the confirmationToken in its preview
+  response (Token: <value>) so the confirmation flow works across turns without needing
+  complex Strands message serialization.
 """
 
 import json
@@ -19,7 +25,7 @@ import boto3
 import streamlit as st
 from dotenv import load_dotenv
 
-# ── Config ────────────────────────────────────────────────────────────────────
+# -- Config -------------------------------------------------------------------
 HERE = Path(__file__).resolve().parent
 BOOTCAMP = next(
     (p for p in HERE.parents if (p / "setup" / "check_setup.py").exists()),
@@ -41,78 +47,117 @@ def _boto_session() -> boto3.Session:
     return boto3.Session(profile_name=AWS_PROFILE, region_name=REGION)
 
 
-# ── AWS helpers ───────────────────────────────────────────────────────────────
+# -- AWS helpers --------------------------------------------------------------
 @st.cache_data(ttl=300)
 def get_agent_arn() -> str | None:
     try:
         cfn = _boto_session().client("cloudformation")
         outputs = cfn.describe_stacks(StackName=STACK_NAME)["Stacks"][0]["Outputs"]
         return next(o["OutputValue"] for o in outputs if o["OutputKey"] == "AgentRuntimeArn")
-    except Exception:
+    except Exception as exc:
+        st.session_state["arn_error"] = str(exc)[:200]
         return None
 
 
-# ── XML / content cleaning ────────────────────────────────────────────────────
+# -- XML / content cleaning ---------------------------------------------------
 def _clean(text: str) -> str:
-    """Strip all Strands SDK tool-call XML from accumulated chunk content.
-
-    Strands streams tool invocations as XML inline in the SSE chunk events:
-      <function_calls><invoke name="...">...</invoke></function_calls>
-      <function_response>...</function_calls>   <- NOTE: Strands uses wrong closing tag
-
-    None of this should ever be visible to end users.
-    """
+    """Strip all Strands SDK tool-call XML from accumulated chunk content."""
     # Complete <function_calls> blocks (tool invocation)
     text = re.sub(r"<function_calls>.*?</function_calls>", "", text, flags=re.DOTALL)
-
-    # <function_response> blocks -- Strands SDK closes them with </function_calls> (SDK bug)
+    # <function_response> blocks -- Strands SDK closes them with </function_calls>
     text = re.sub(
         r"<function_response>.*?</(?:function_response|function_calls)>",
-        "", text, flags=re.DOTALL
+        "", text, flags=re.DOTALL,
     )
-
-    # Stray / unclosed invoke or parameter tags
+    # Stray invoke/parameter tags
     text = re.sub(r"<invoke[^>]*>.*?</invoke>", "", text, flags=re.DOTALL)
     text = re.sub(r"<parameter[^>]*>.*?</parameter>", "", text, flags=re.DOTALL)
-
-    # Legacy tool_call / tool_response XML (older Strands versions)
+    # Legacy tag names
     text = re.sub(r"<tool_call>.*?</tool_call>", "", text, flags=re.DOTALL)
     text = re.sub(r"<tool_response>.*?</tool_response>", "", text, flags=re.DOTALL)
-
-    # Orphaned closing tags left after any of the above
+    # Orphaned closing tags
     text = re.sub(
         r"</(?:function_calls|function_response|invoke|tool_call|tool_response)>",
-        "", text
+        "", text,
     )
-
-    # Incomplete open blocks (malformed or still-arriving during streaming)
-    # Only strip if the tag is genuinely unclosed in the full text
+    # Incomplete open blocks (malformed or still-arriving)
     for tag in ("function_calls", "function_response", "invoke", "tool_call"):
-        open_tag = f"<{tag}"
-        close_tag = f"</{tag}"
-        if open_tag in text and close_tag not in text and "</function_calls>" not in text:
+        if f"<{tag}" in text and f"</{tag}" not in text and "</function_calls>" not in text:
             text = re.sub(rf"<{tag}[^>]*>.*", "", text, flags=re.DOTALL)
-
-    # Collapse extra blank lines
     text = re.sub(r"\n{3,}", "\n\n", text)
     return text.strip()
 
 
-# ── Agent streaming ───────────────────────────────────────────────────────────
+# Matches lines like "Token: a1b2c3d4e5f6a1b2" or inside a markdown code block
+_TOKEN_LINE_RE = re.compile(
+    r"\n?```\s*\n?\s*Token:\s*[a-f0-9]{8,32}\s*\n?```\s*|"   # ```Token: xyz```
+    r"\n?Token:\s*[`]?[a-f0-9]{8,32}[`]?\s*",                  # plain Token: xyz
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+def _hide_token_line(text: str) -> str:
+    """Remove Token: <value> from displayed text.
+
+    Security: the token is a one-time confirmation code the LOS uses to validate writes.
+    It MUST NOT be shown in the chat UI. It is kept in st.session_state.messages["content"]
+    (used for history context) but stripped before rendering or sending to the user.
+    """
+    return _TOKEN_LINE_RE.sub("", text).strip()
+
+
+# -- Conversation history context ---------------------------------------------
+def _build_history_context(messages: list) -> str:
+    """Build a plain-text conversation history prefix to prepend to the user prompt.
+
+    Gives the agent the last N exchanges so it can:
+    - remember a pending confirmation (Token: line from the prior preview)
+    - avoid repeating lookup work already done in this session
+
+    Text-based context is used instead of Strands message objects because serialising
+    the binary message format across HTTP calls is fragile.
+    """
+    prior = messages[:-1] if messages else []  # exclude the current user message
+    if not prior:
+        return ""
+    recent = prior[-6:]  # last 3 exchanges (6 messages)
+    lines = ["[Conversation history -- use for context and pending confirmations]"]
+    for msg in recent:
+        role = "User" if msg["role"] == "user" else "Agent"
+        content = msg.get("content", "")
+        # Truncate very long messages but keep the end (Token: line is at the bottom)
+        if len(content) > 1500:
+            content = content[:800] + "\n...[truncated]...\n" + content[-300:]
+        lines.append(f"{role}: {content}")
+    lines.append("[End of history]")
+    lines.append("")
+    return "\n".join(lines)
+
+
+# -- Agent call ---------------------------------------------------------------
 def collect_agent_response(prompt: str, session_id: str) -> tuple[str, str | None]:
     """Call the deployed AgentCore Runtime, collect all chunks, return (answer, error).
 
-    Buffers all chunks before returning so _clean() can operate on the full text
-    (XML blocks may span multiple streaming events).
+    Prepends plain-text conversation history so the agent maintains context across turns,
+    including the confirmationToken needed for the write-confirmation flow.
     """
     arn = get_agent_arn()
     if not arn:
         return "", f"Stack `{STACK_NAME}` not found or not deployed."
     if not TENANT_TOKEN:
-        return "", "TENANT_TOKEN not set in .env — cannot authenticate."
+        return "", "TENANT_TOKEN not set in .env -- cannot authenticate."
 
     client = _boto_session().client("bedrock-agentcore")
-    payload = {"prompt": prompt, "authToken": TENANT_TOKEN, "sessionId": session_id}
+
+    # Prepend history so the agent sees prior tool results and the Token: line
+    history = _build_history_context(st.session_state.get("messages", []))
+    full_prompt = history + prompt if history else prompt
+
+    payload = {
+        "prompt": full_prompt,
+        "authToken": TENANT_TOKEN,
+        "sessionId": session_id,
+    }
 
     try:
         response = client.invoke_agent_runtime(
@@ -132,10 +177,12 @@ def collect_agent_response(prompt: str, session_id: str) -> tuple[str, str | Non
             try:
                 event = json.loads(raw)
             except json.JSONDecodeError:
-                continue  # skip SSE metadata lines
+                continue
             kind = event.get("type") if isinstance(event, dict) else None
             if kind == "chunk":
                 chunks.append(event.get("content", ""))
+            elif kind == "history":
+                pass  # no longer used -- text-based history replaces this
             elif kind == "error":
                 return "", event.get("content", "An error occurred.")
             elif kind == "done":
@@ -145,7 +192,7 @@ def collect_agent_response(prompt: str, session_id: str) -> tuple[str, str | Non
         return "", str(exc)
 
 
-# ── Page setup ────────────────────────────────────────────────────────────────
+# -- Page setup ---------------------------------------------------------------
 st.set_page_config(
     page_title="Cync Collateral Agent",
     page_icon="🏦",
@@ -154,15 +201,13 @@ st.set_page_config(
 
 st.markdown("""
 <style>
-/* Wider chat area */
 .block-container { max-width: 900px; padding-top: 2rem; }
-/* Timestamp below messages */
 .msg-time { font-size: 0.72rem; color: #888; margin-top: 4px; }
 </style>
 """, unsafe_allow_html=True)
 
 
-# ── Sidebar ───────────────────────────────────────────────────────────────────
+# -- Sidebar ------------------------------------------------------------------
 with st.sidebar:
     try:
         st.image(
@@ -172,42 +217,55 @@ with st.sidebar:
     except Exception:
         st.markdown("### Cync LOS")
 
-    st.markdown("## 🏦 Collateral Agent")
-    st.caption("Team 2 · Claude Sonnet 4.6")
+    st.markdown("## Collateral Agent")
+    st.caption("Team 2 - Claude Sonnet 4.6")
     st.divider()
 
-    # Initialise session
     if "session_id" not in st.session_state:
         st.session_state.session_id = f"{TEAM_PREFIX}-{uuid.uuid4()}"
     if "messages" not in st.session_state:
         st.session_state.messages = []
 
-    # Agent status
     arn = get_agent_arn()
     if arn:
         st.success("Agent Online", icon="✅")
         st.caption(f"`{arn[-30:]}`")
     else:
         st.error("Agent Offline", icon="❌")
-        st.caption(f"Deploy `{STACK_NAME}` first")
+        err = st.session_state.get("arn_error", "")
+        if "ExpiredToken" in err or "expired" in err.lower():
+            st.warning("SSO token expired -- run `aws sso login --profile poc-agents`")
+        elif "NoCredentials" in err or "credential" in err.lower():
+            st.warning("No AWS credentials -- set AWS_PROFILE=poc-agents in your terminal")
+        elif err:
+            st.caption(f"Error: {err}")
+        else:
+            st.caption(f"Deploy `{STACK_NAME}` or set AWS_PROFILE=poc-agents")
 
     st.caption(f"Session: `{st.session_state.session_id[:22]}...`")
 
-    if st.button("🔄 New Conversation", use_container_width=True):
+    if st.button("New Conversation", use_container_width=True):
         st.session_state.session_id = f"{TEAM_PREFIX}-{uuid.uuid4()}"
         st.session_state.messages = []
+        get_agent_arn.clear()
+        st.session_state.pop("arn_error", None)
+        st.rerun()
+
+    if st.button("Retry Connection", use_container_width=True):
+        get_agent_arn.clear()
+        st.session_state.pop("arn_error", None)
         st.rerun()
 
     st.divider()
     st.markdown("**Quick actions:**")
     quick = [
-        ("📋 List types",      "Show me all collateral types"),
-        ("🔍 View record",     "Show me collateral XYZ0045836COL"),
-        ("🔗 List subtypes",   "What subtypes are under Equipment?"),
-        ("📚 Lien positions",  "What lien positions are available?"),
-        ("➕ Create type",     "Create a collateral type called Boat Equipment"),
-        ("✏️ Update value",    "Update collateral XYZ0045836COL — change the value to 175000"),
-        ("🗑️ Delete record",  "Delete collateral XYZ0045836COL"),
+        ("List types",        "Show me all collateral types"),
+        ("View record",       "Show me collateral XYZ0045836COL"),
+        ("List subtypes",     "What subtypes are under Equipment?"),
+        ("Lien positions",    "What lien positions are available?"),
+        ("Create type",       "Create a collateral type called Boat Equipment"),
+        ("Update value",      "Update collateral XYZ0045836COL -- change the value to 175000"),
+        ("Delete record",     "Delete collateral XYZ0045836COL"),
     ]
     for label, q in quick:
         if st.button(label, use_container_width=True, key=f"q_{label}"):
@@ -223,50 +281,49 @@ with st.sidebar:
 """)
 
 
-# ── Main chat ─────────────────────────────────────────────────────────────────
-st.markdown("## 🏦 Cync LOS — Collateral Agent")
-st.caption("Team 2 Capstone · Powered by Claude Sonnet 4.6 on AWS Bedrock AgentCore")
+# -- Main chat ----------------------------------------------------------------
+st.markdown("## Cync LOS -- Collateral Agent")
+st.caption("Team 2 Capstone - Powered by Claude Sonnet 4.6 on AWS Bedrock AgentCore")
 
-# Render conversation history
 for msg in st.session_state.messages:
     role = "user" if msg["role"] == "user" else "assistant"
     with st.chat_message(role):
-        st.markdown(msg["content"])
+        # For assistant messages: hide the Token: line from display (security)
+        # but keep it in session_state.messages for history context
+        display = _hide_token_line(msg["content"]) if role == "assistant" else msg["content"]
+        st.markdown(display)
         if msg.get("time"):
             st.markdown(
                 f'<div class="msg-time">{msg["time"]}</div>',
                 unsafe_allow_html=True,
             )
 
-# ── Chat input ────────────────────────────────────────────────────────────────
+# -- Chat input ---------------------------------------------------------------
 prefill = st.session_state.pop("prefill", "")
-prompt = st.chat_input(
-    "Ask about collateral types, records, subtypes...",
-    key="chat_input",
-) or prefill
+prompt = st.chat_input("Ask about collateral types, records, subtypes...") or prefill
 
 if prompt:
     now = datetime.now().strftime("%H:%M:%S")
 
-    # Show user message immediately
     with st.chat_message("user"):
         st.markdown(prompt)
         st.markdown(f'<div class="msg-time">{now}</div>', unsafe_allow_html=True)
     st.session_state.messages.append({"role": "user", "content": prompt, "time": now})
 
-    # Collect full agent response before rendering (prevents partial XML flash)
     with st.chat_message("assistant"):
         with st.spinner("Working on it..."):
             answer, error = collect_agent_response(prompt, st.session_state.session_id)
 
         if error:
-            st.error(f"❌ {error}")
-            final = f"❌ {error}"
+            st.error(f"Error: {error}")
+            final = f"Error: {error}"
         else:
-            st.markdown(answer)
+            # Store FULL text (with Token: line) for history context
+            # Display HIDDEN text (token stripped) for the user -- security
+            final = answer  # full text goes to session_state
+            st.markdown(_hide_token_line(answer))
             now_end = datetime.now().strftime("%H:%M:%S")
             st.markdown(f'<div class="msg-time">{now_end}</div>', unsafe_allow_html=True)
-            final = answer
 
     st.session_state.messages.append({
         "role": "assistant",
@@ -275,13 +332,13 @@ if prompt:
     })
 
 
-# ── Welcome screen ────────────────────────────────────────────────────────────
+# -- Welcome ------------------------------------------------------------------
 if not st.session_state.messages:
     with st.chat_message("assistant"):
         st.markdown("""
-👋 **Welcome to the Cync LOS Collateral Agent!**
+**Welcome to the Cync LOS Collateral Agent!**
 
-I can help you with the full collateral lifecycle:
+I manage the full collateral lifecycle:
 
 | What you can ask | Example |
 |---|---|
@@ -289,9 +346,9 @@ I can help you with the full collateral lifecycle:
 | **View a record** | "Show me collateral XYZ0045836COL" |
 | **List subtypes** | "What subtypes are under Equipment?" |
 | **Create a type** | "Create a collateral type called Boat Equipment" |
-| **Update a record** | "Update collateral XYZ0045836COL — set value to 175000" |
+| **Update a record** | "Update collateral XYZ0045836COL -- set value to 175000" |
 | **Delete a record** | "Delete collateral XYZ0045836COL" |
 
-For **writes** (create/update/delete), I will always show you a **preview first** and ask for
-your confirmation before making any changes.
+For **writes**, I always show a **preview first** and ask for your confirmation.
+When confirming, just say **"Yes proceed"** or **"Confirm"**.
 """)

@@ -125,6 +125,9 @@ def main() -> None:
         kind = event.get("type") if isinstance(event, dict) else None
         if kind == "chunk":
             chunks.append(event.get("content", ""))
+        elif kind == "history":
+            # Silently discard — invoke.py is stateless (use --session for confirmation flow)
+            pass
         elif kind == "thinking" and args.verbose:
             # Thinking = Claude's internal reasoning (includes tool call narration).
             # Hidden by default; pass --verbose to see it.

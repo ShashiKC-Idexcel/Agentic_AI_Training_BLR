@@ -7,8 +7,10 @@ Modelled on cync-los-ai-agents-service/poc/agent/main.py. All wiring comes from 
 - AuthTokenHook injects the caller's token into every tool call; the model never supplies it.
 - stream_model_events() streams thinking / chunk / done events back to the caller.
 
-Change: wrapped initialize_tools() in retry logic to prevent cold-start crashes
-when the gateway is not yet fully ready after CloudFormation creates it.
+Session memory:
+  The UI prepends a plain-text [Conversation history] block to each prompt, containing the last
+  few exchanges. The agent is instructed (system prompt) to include the confirmationToken in its
+  preview response so the token is visible in the history and can be used to confirm writes.
 """
 
 import os
@@ -52,7 +54,8 @@ app = BedrockAgentCoreApp()
 
 @app.entrypoint
 async def agent_invocation(payload, context):
-    # payload: {"prompt": ..., "authToken": ..., "sessionId": ..., "realm": ...}
+    # payload: {"prompt": ..., "authToken": ..., "sessionId": ...}
+    # The prompt may include a [Conversation history] prefix built by the UI.
     parsed = parse_runtime_invocation(payload, context)
     yield make_event("thinking", content="Working on it...\n")
     try:

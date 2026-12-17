@@ -1,4 +1,4 @@
-"""Team 2 Capstone — Collateral read tools.
+"""Team 2 Capstone -- Collateral read tools.
 
 Three read tools that cover the type/subtype taxonomy and lien position catalog.
 Every tool:
@@ -21,6 +21,11 @@ from mcp_instance import mcp
 
 logger = logging.getLogger(__name__)
 TIMEOUT = 15
+TIMEOUT_SECONDS = TIMEOUT  # alias used by services/
+
+# Ready-made error dicts the service layer re-uses across tools
+NO_TOKEN_ERROR = {"error": "No user token reached this tool -- ask the user to sign in again."}
+NOT_CONFIGURED_ERROR = {"error": "LOS_API_BASE_URL is not configured -- check the runtime environment."}
 
 
 def _base_url() -> str:
@@ -28,7 +33,7 @@ def _base_url() -> str:
 
 
 def _bare(token: str) -> str:
-    """Strip Bearer prefix — LOS API expects the bare JWT."""
+    """Strip Bearer prefix -- LOS API expects the bare JWT."""
     token = (token or "").strip()
     return token[len("Bearer "):].strip() if token.startswith("Bearer ") else token
 
@@ -42,34 +47,65 @@ def _friendly_error(status: int, context: str = "") -> dict:
     Reference: collateral_agent_src/src/service/common/coll_utils.py
     """
     messages = {
-        401: "Token expired — ask the user to sign in again.",
-        403: "Access denied — you do not have permission for this operation.",
+        401: "Token expired -- ask the user to sign in again.",
+        403: "Access denied -- you do not have permission for this operation.",
         404: f"Not found{': ' + context if context else ''}.",
-        500: "LOS API returned an internal error — try again shortly.",
+        500: "LOS API returned an internal error -- try again shortly.",
     }
     return {"error": messages.get(status, f"Unexpected LOS error (HTTP {status}).")}
 
 
 def _get(path: str, token: str, context: str = "") -> dict | list:
-    """Shared GET helper — returns parsed JSON or error dict."""
+    """Shared GET helper -- returns parsed JSON or error dict."""
     bare = _bare(token)
     if not bare:
-        return {"error": "No user token reached this tool — ask the user to sign in again."}
+        return NO_TOKEN_ERROR
+    if not _base_url():
+        return NOT_CONFIGURED_ERROR
     url = f"{_base_url()}{path}"
     try:
         resp = httpx.get(url, headers=_auth_headers(bare), timeout=TIMEOUT)
     except httpx.TimeoutException:
-        return {"error": "LOS did not respond in time — try again shortly."}
+        return {"error": "LOS did not respond in time -- try again shortly."}
     except httpx.ConnectError:
-        return {"error": "Cannot reach the LOS API — check VPN or network connection."}
+        return {"error": "Cannot reach the LOS API -- check VPN or network connection."}
     logger.info("GET %s -> %s", path, resp.status_code)
     if resp.status_code != 200:
         return _friendly_error(resp.status_code, context)
     return resp.json()
 
 
+def _post(path: str, body: dict, token: str, context: str = "") -> dict | list:
+    """Shared POST helper -- returns parsed JSON or error dict."""
+    bare = _bare(token)
+    if not bare:
+        return NO_TOKEN_ERROR
+    if not _base_url():
+        return NOT_CONFIGURED_ERROR
+    url = f"{_base_url()}{path}"
+    try:
+        resp = httpx.post(url, json=body, headers=_auth_headers(bare), timeout=TIMEOUT)
+    except httpx.TimeoutException:
+        return {"error": "LOS did not respond in time -- try again shortly."}
+    except httpx.ConnectError:
+        return {"error": "Cannot reach the LOS API -- check VPN or network connection."}
+    logger.info("POST %s -> %s", path, resp.status_code)
+    if resp.status_code not in (200, 201):
+        return _friendly_error(resp.status_code, context)
+    return resp.json()
+
+
+def _json_body(method: str, path: str, response: "httpx.Response") -> dict:
+    """Extract JSON body from a successful response, returning {} on empty 204."""
+    try:
+        return response.json() if response.text else {}
+    except Exception:
+        logger.warning("%s %s: could not parse JSON response", method, path)
+        return {}
+
+
 # =============================================================================
-# TOOL 1 — list_collateral_types
+# TOOL 1 -- list_collateral_types
 # Endpoint: GET /collateral/mainType
 # Reference: service/admin/service.py -> list_collateral_types()
 #
@@ -83,12 +119,12 @@ def list_collateral_types(auth_token: str = "") -> dict:
     """List all active collateral types for this tenant.
 
     Returns each type's ID, name, typeCode, and whether it is a system base type.
-    System base types (is_base=true) cannot be deleted — only custom types can.
+    System base types (is_base=true) cannot be deleted -- only custom types can.
 
-    Use this tool FIRST before creating a subtype — you need the mainTypeId.
+    Use this tool FIRST before creating a subtype -- you need the mainTypeId.
     Use when: user asks what types exist, wants to create a subtype, or needs a type ID.
 
-    Do NOT use to look up subtypes — use get_collateral_subtypes for that.
+    Do NOT use to look up subtypes -- use get_collateral_subtypes for that.
 
     DB source: coll.tb_main_type (is_deleted=false, is_active=true)
     """
@@ -127,7 +163,7 @@ def list_collateral_types(auth_token: str = "") -> dict:
 
 
 # =============================================================================
-# TOOL 2 — get_collateral_subtypes
+# TOOL 2 -- get_collateral_subtypes
 # Endpoint: GET /collateral/mainType/{id}/subTypes
 # Reference: service/admin/los_client.py -> get_subtypes_by_main_type()
 #            mcp/crud/tools/crud/lookups.py -> get_collateral_subtypes()
@@ -156,7 +192,7 @@ def get_collateral_subtypes(main_type_id: int, auth_token: str = "") -> dict:
     Lien positions: 1000008=1st, 1000009=2nd, 1000010=3rd, 1000011=4th
     """
     if not main_type_id:
-        return {"error": "mainTypeId is required — call list_collateral_types first to get it."}
+        return {"error": "mainTypeId is required -- call list_collateral_types first to get it."}
 
     data = _get(f"/collateral/mainType/{main_type_id}/subTypes", auth_token, f"type {main_type_id}")
     if isinstance(data, dict) and "error" in data:
@@ -172,7 +208,7 @@ def get_collateral_subtypes(main_type_id: int, auth_token: str = "") -> dict:
             "note": "No active subtypes found for this type.",
         }
 
-    # Lien position catalog — resolve numeric FK to human-readable value
+    # Lien position catalog -- resolve numeric FK to human-readable value
     # DB: coll.tb_catalog WHERE catalog_type='lien_position'
     # Known values (from live DB): 1000008=1st, 1000009=2nd, 1000010=3rd, 1000011=4th
     _LIEN_CATALOG = {
@@ -209,7 +245,7 @@ def get_collateral_subtypes(main_type_id: int, auth_token: str = "") -> dict:
 
 
 # =============================================================================
-# TOOL 3 — get_lien_position_catalog
+# TOOL 3 -- get_lien_position_catalog
 # Endpoint: GET /collateral/catalogs?catalogType=lien_position
 # Reference: service/admin/service.py -> get_collateral_catalogs()
 #
@@ -225,7 +261,7 @@ def get_collateral_subtypes(main_type_id: int, auth_token: str = "") -> dict:
 def get_lien_position_catalog(auth_token: str = "") -> dict:
     """Get the valid lien position values for collateral subtype configuration.
 
-    Returns the 4 lien positions: 1st, 2nd, 3rd, 4th — each with its catalogId.
+    Returns the 4 lien positions: 1st, 2nd, 3rd, 4th -- each with its catalogId.
     The maxLienLimit field when creating/updating a subtype must use the catalogId (a number).
 
     Use this tool BEFORE creating a subtype to get the correct catalogId for maxLienLimit.
@@ -267,19 +303,19 @@ def get_collateral_catalogs(catalog_type: str = "all", auth_token: str = "") -> 
     Returns human-readable values and their catalogIds for use in create/update operations.
 
     Supported catalog_type values:
-    - "valuation_source"     — 14 values (Appraisal, Blue Book, AVM, etc.) for create_collateral
-    - "lien_type"            — 8 values (Deed of Trust, UCC, Mortgage, Pledge, etc.) for pledges
-    - "ownership_type"       — 8 values (Sole Ownership, Joint Tenancy, etc.) for collateral owners
-    - "collateral_secures_type" — 5 values (This Loan Only, All Obligations, etc.)
-    - "property_status"      — 3 values (Owner-Occupied, Income Producing, For Sale) for CRE
-    - "property_class"       — 5 values (AA/Trophy, A, B, C, D) for CRE
-    - "lien_position"        — 4 values (1st, 2nd, 3rd, 4th) — same as get_lien_position_catalog
-    - "all"                  — returns all of the above in one call (default)
+    - "valuation_source"     -- 14 values (Appraisal, Blue Book, AVM, etc.) for create_collateral
+    - "lien_type"            -- 8 values (Deed of Trust, UCC, Mortgage, Pledge, etc.) for pledges
+    - "ownership_type"       -- 8 values (Sole Ownership, Joint Tenancy, etc.) for collateral owners
+    - "collateral_secures_type" -- 5 values (This Loan Only, All Obligations, etc.)
+    - "property_status"      -- 3 values (Owner-Occupied, Income Producing, For Sale) for CRE
+    - "property_class"       -- 5 values (AA/Trophy, A, B, C, D) for CRE
+    - "lien_position"        -- 4 values (1st, 2nd, 3rd, 4th) -- same as get_lien_position_catalog
+    - "all"                  -- returns all of the above in one call (default)
 
     Use when: creating a collateral record and need catalog values for optional fields,
     or when the user asks what options are available for a field.
 
-    DB source: coll.tb_catalog — joined at the service layer when creating records
+    DB source: coll.tb_catalog -- joined at the service layer when creating records
     """
     # Static catalog data sourced from live DB (coll.tb_catalog)
     # This avoids an API call for catalog data that rarely changes
@@ -388,7 +424,7 @@ def get_collateral_catalogs(catalog_type: str = "all", auth_token: str = "") -> 
 
 
 # =============================================================================
-# TOOL 5 — get_collateral_snapshot  (Teammate: View Collateral)
+# TOOL 5 -- get_collateral_snapshot  (Teammate: View Collateral)
 # Endpoint: GET /collateral/{collateralId}/snapshot
 # Reference: collateral_agent_src/src/service/crud/los_client.py -> get_snapshot()
 #
@@ -406,9 +442,9 @@ def get_collateral_snapshot(collateral_id: str, auth_token: str = "") -> dict:
     Collateral ID format: alphanumeric ending in COL (e.g. XYZ0027727COL, XYZ0045836COL).
 
     Do NOT use:
-    - To search by name — there is no search tool in this version
-    - After get_loan_pledges — it already contains full per-record detail
-    - For entity/borrower collateral listing — use a separate entity tool
+    - To search by name -- there is no search tool in this version
+    - After get_loan_pledges -- it already contains full per-record detail
+    - For entity/borrower collateral listing -- use a separate entity tool
 
     DB: coll.tb_collateral.unique_id = collateral_id (XYZ...COL format)
     """

@@ -44,7 +44,10 @@ from typing import List, Optional
 import httpx
 
 from mcp_instance import mcp
-from tools.read_tools import TIMEOUT, _auth_headers, _bare, _base_url, _friendly_error
+from tools.read_tools import (
+    NO_TOKEN_ERROR, NOT_CONFIGURED_ERROR, TIMEOUT,
+    _auth_headers, _bare, _base_url, _friendly_error,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -132,6 +135,31 @@ def _put(path: str, body: dict, token: str) -> dict:
     if resp.status_code in (200, 201):
         return resp.json() if resp.text else {"success": True}
     return _friendly_error(resp.status_code, body.get("collateralId") or "")
+
+
+def _get_record(collateral_id: str, token: str) -> dict:
+    """GET /collateral/records/{collateralId} -- full editable record (NOT the snapshot).
+
+    Required before every PUT because the LOS treats PUT /collateral/records as a full replace:
+    any field not sent in the body is overwritten with null. This call fetches the current record
+    so we can merge only the user's changes over it and re-send everything.
+
+    Reference: collateral_agent_src/src/service/crud/los_client.py -> get_record()
+    """
+    if not _base_url():
+        return NOT_CONFIGURED_ERROR
+    if not _bare(token):
+        return NO_TOKEN_ERROR
+    url = f"{_base_url()}/collateral/records/{collateral_id}"
+    try:
+        resp = httpx.get(url, headers=_auth_headers(_bare(token)), timeout=TIMEOUT)
+    except httpx.TimeoutException:
+        return {"error": "LOS did not respond in time."}
+    except httpx.ConnectError:
+        return {"error": "Cannot reach the LOS API."}
+    if resp.status_code != 200:
+        return _friendly_error(resp.status_code, context=collateral_id)
+    return resp.json()
 
 
 def _create_default_sections(path: str, token: str) -> dict:
@@ -667,6 +695,7 @@ def update_collateral(
         return {"error": "No fields to update. Provide at least one of: collateral_name, collateral_value, valuation_date, valuation_source_id, description."}
 
     args = {"collateral_id": collateral_id, **changes}
+    logger.info("update_collateral: %s fields=%s token_sent=%s", collateral_id, sorted(changes), bool(confirmationToken))
 
     gate = confirmation_gate(
         "update_collateral", args, confirmationToken,
@@ -680,11 +709,37 @@ def update_collateral(
     if gate:
         return gate
 
-    payload = {"collateralId": collateral_id, **changes}
-    result = _put("/collateral/records", payload, auth_token)
+    # GET the full current record first -- PUT is a full replace on the LOS side.
+    # Sending only the changed fields would wipe every other field (name, owners, address, etc.)
+    # Reference: collateral_agent_src/src/service/crud/cl_crud_tools.py -> _update_collateral()
+    bare_token = _bare(auth_token)
+    logger.info("update_collateral: GET current record for %s", collateral_id)
+    current = _get_record(collateral_id, bare_token)
+    if "error" in current:
+        logger.warning("update_collateral: GET failed for %s: %s", collateral_id, current["error"])
+        return {"error": f"Could not read collateral {collateral_id} before updating: {current['error']}"}
+    if not current.get("collateralId"):
+        logger.warning("update_collateral: record %s not found in GET response", collateral_id)
+        return {"error": f"Collateral {collateral_id} not found -- cannot update."}
+
+    # Merge: start from the full current record, overlay only the user's changed fields.
+    payload = dict(current)
+    payload.update(changes)
+
+    # Ensure collateralValue is numeric -- Postgres returns it as a string from GET
+    if "collateralValue" in payload:
+        try:
+            payload["collateralValue"] = float(payload["collateralValue"])
+        except (ValueError, TypeError):
+            pass
+
+    logger.info("update_collateral: PUT %s with fields=%s", collateral_id, sorted(changes))
+    result = _put("/collateral/records", payload, bare_token)
     if "error" in result:
+        logger.warning("update_collateral: PUT failed for %s: %s", collateral_id, result["error"])
         return result
 
+    logger.info("update_collateral: success for %s", collateral_id)
     return {
         "success": True,
         "collateralId": collateral_id,
