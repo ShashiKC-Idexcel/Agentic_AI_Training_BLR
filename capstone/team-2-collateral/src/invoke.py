@@ -30,21 +30,45 @@ def _safe(text: str) -> str:
 
 
 def _strip_tool_xml(text: str) -> str:
-    """Remove Strands tool-call XML blocks that leak into chunk content.
+    """Remove Strands SDK tool-call XML blocks that leak into chunk content.
 
     Strands SDK streams tool invocations as raw XML inside chunk events:
       <function_calls><invoke name="...">...</invoke></function_calls>
-      <function_response>...</function_response>
-    These are internal plumbing — never shown to end users.
+      <function_response>...</function_calls>   <- NOTE: Strands uses wrong closing tag
+
+    These are internal plumbing -- never shown to end users.
     """
-    # Full tool-call blocks
+    # Complete <function_calls> blocks (tool invocation)
     text = re.sub(r"<function_calls>.*?</function_calls>", "", text, flags=re.DOTALL)
-    # Tool response blocks
-    text = re.sub(r"<function_response>.*?</function_response>", "", text, flags=re.DOTALL)
-    # Stray invoke/parameter tags (partial matches)
+
+    # <function_response> blocks -- Strands SDK closes these with </function_calls>
+    text = re.sub(
+        r"<function_response>.*?</(?:function_response|function_calls)>",
+        "", text, flags=re.DOTALL
+    )
+
+    # Stray invoke/parameter tags
     text = re.sub(r"<invoke[^>]*>.*?</invoke>", "", text, flags=re.DOTALL)
     text = re.sub(r"<parameter[^>]*>.*?</parameter>", "", text, flags=re.DOTALL)
-    # Collapse extra blank lines left by removal
+
+    # Legacy tool tags
+    text = re.sub(r"<tool_call>.*?</tool_call>", "", text, flags=re.DOTALL)
+    text = re.sub(r"<tool_response>.*?</tool_response>", "", text, flags=re.DOTALL)
+
+    # Orphaned closing tags
+    text = re.sub(
+        r"</(?:function_calls|function_response|invoke|tool_call|tool_response)>",
+        "", text
+    )
+
+    # Incomplete open blocks (malformed -- genuinely unclosed in full response)
+    for tag in ("function_calls", "function_response", "invoke", "tool_call"):
+        open_tag = f"<{tag}"
+        close_tag = f"</{tag}"
+        if open_tag in text and close_tag not in text and "</function_calls>" not in text:
+            text = re.sub(rf"<{tag}[^>]*>.*", "", text, flags=re.DOTALL)
+
+    # Collapse extra blank lines
     text = re.sub(r"\n{3,}", "\n\n", text)
     return text.strip()
 
