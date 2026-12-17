@@ -18,9 +18,13 @@ Reference: collateral_agent_src/mcp/read/server.py
 
 import logging
 import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # services/ sits next to mcp/ locally (deploy copies it into mcp/)
 
 from mcp_instance import mcp
-from tools import crud_tools, read_tools  # noqa: F401 — imported for @mcp.tool() registration
+from tools import crud_tools, read_tools, search_tools  # noqa: F401 — imported for @mcp.tool() registration
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"))
 

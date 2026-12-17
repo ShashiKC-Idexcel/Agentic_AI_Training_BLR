@@ -25,10 +25,12 @@ import pytest
 
 CAPSTONE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(CAPSTONE / "mcp"))
+sys.path.insert(0, str(CAPSTONE))  # services/
 
 import server  # noqa: F401 — registers all tools
 from mcp_instance import mcp
-from tools import crud_tools, read_tools
+from services import collateral_search_service
+from tools import crud_tools, read_tools, search_tools
 
 
 def tool_names() -> set[str]:
@@ -50,6 +52,7 @@ def test_all_tools_registered():
         "get_collateral_subtypes",
         "get_lien_position_catalog",
         "get_collateral_catalogs",
+        "list_collaterals",
         "create_collateral_type",
         "create_collateral_subtype",
         "create_collateral",
@@ -475,13 +478,72 @@ def test_delete_collateral_missing_id():
     assert "error" in data
 
 
-def test_all_10_tools_registered():
-    """Verify all 10 tools are present — 5 read + 5 write."""
+def _resp(status=200, body=None):
+    return Mock(status_code=status, json=Mock(return_value=body))
+
+
+def test_list_collaterals_summarises_caps_limit_and_handles_empty():
+    rows = {"rows": [{"collateralId": "A1COL", "collateralName": "N", "secret": 1}, {"noid": 1}]}
+    with patch.object(read_tools.httpx, "post", return_value=_resp(200, rows)) as m:
+        out = search_tools.list_collaterals(collateral_name="acme", limit=9999, auth_token="t")
+        assert out["count"] == 1 and "secret" not in out["collaterals"][0]
+        body = m.call_args.kwargs["json"]
+        assert body["take"] == collateral_search_service.MAX_LIMIT
+        assert body["filterModel"]["collateralName"]["filter"] == "acme"
+    with patch.object(read_tools.httpx, "post", return_value=_resp(200, {"rows": []})):
+        assert search_tools.list_collaterals(auth_token="t")["collaterals"] == []
+
+
+def test_list_collaterals_errors():
+    assert "whole number" in search_tools.list_collaterals(limit="abc", auth_token="t")["error"]
+    assert "too long" in search_tools.list_collaterals("x" * 101, auth_token="t")["error"]
+    assert "sign in" in search_tools.list_collaterals(auth_token="")["error"]
+    with patch.object(read_tools.httpx, "post", return_value=_resp(403)):
+        assert "permission" in search_tools.list_collaterals(auth_token="t")["error"]
+    with patch.object(read_tools.httpx, "post", side_effect=read_tools.httpx.ConnectError("x")):
+        assert "Cannot reach" in search_tools.list_collaterals(auth_token="t")["error"]
+
+
+def test_list_collaterals_logs_status_not_token(caplog):
+    with patch.object(read_tools.httpx, "post", return_value=_resp(200, {"rows": []})), caplog.at_level("INFO"):
+        search_tools.list_collaterals(auth_token="SECRET")
+    assert "POST /collateral/v2/records -> 200" in caplog.text and "SECRET" not in caplog.text
+
+
+def test_list_collaterals_timeout_is_friendly_and_logged(caplog):
+    with patch.object(read_tools.httpx, "post", side_effect=read_tools.httpx.ReadTimeout("slow")), caplog.at_level("WARNING"):
+        assert "did not respond" in search_tools.list_collaterals(auth_token="t")["error"]
+    assert "timed out" in caplog.text
+
+
+def test_list_collaterals_maps_401_and_logs_connect_error(caplog):
+    with patch.object(read_tools.httpx, "post", return_value=_resp(401)):
+        assert "sign in again" in search_tools.list_collaterals(auth_token="t")["error"]
+    with patch.object(read_tools.httpx, "post", side_effect=read_tools.httpx.ConnectError("boom")), caplog.at_level("ERROR"):
+        search_tools.list_collaterals(auth_token="SECRET")
+    assert "could not connect" in caplog.text and "SECRET" not in caplog.text
+
+
+def test_list_collaterals_non_json_body_is_friendly_and_logged(caplog):
+    bad = Mock(status_code=200, json=Mock(side_effect=ValueError))
+    with patch.object(read_tools.httpx, "post", return_value=bad), caplog.at_level("ERROR"):
+        assert "unreadable" in search_tools.list_collaterals(auth_token="t")["error"]
+    assert "non-JSON" in caplog.text
+
+
+def test_list_collaterals_logs_filter_and_limit(caplog):
+    with patch.object(read_tools.httpx, "post", return_value=_resp(200, {"rows": []})), caplog.at_level("INFO"):
+        search_tools.list_collaterals(collateral_name="acme", limit=5, auth_token="SECRET")
+    assert "name='acme' limit=5" in caplog.text and "SECRET" not in caplog.text
+
+
+def test_all_11_tools_registered():
+    """Verify all 11 tools are present — 6 read + 5 write."""
     names = tool_names()
     read_tools_expected = {
         "list_collateral_types", "get_collateral_subtypes",
         "get_lien_position_catalog", "get_collateral_catalogs",
-        "get_collateral_snapshot",
+        "get_collateral_snapshot", "list_collaterals",
     }
     write_tools_expected = {
         "create_collateral_type", "create_collateral_subtype",
@@ -490,4 +552,4 @@ def test_all_10_tools_registered():
     all_expected = read_tools_expected | write_tools_expected
     missing = all_expected - names
     assert not missing, f"Missing tools: {missing}"
-    assert len(names) >= 10, f"Expected 10+ tools, got {len(names)}"
+    assert len(names) >= 11, f"Expected 11+ tools, got {len(names)}"
