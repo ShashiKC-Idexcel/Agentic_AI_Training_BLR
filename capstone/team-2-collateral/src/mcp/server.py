@@ -20,7 +20,7 @@ import logging
 import os
 
 from mcp_instance import mcp
-from tools import crud_tools, read_tools, search_tools  # noqa: F401 -- imported for @mcp.tool() registration
+from tools import crud_tools, read_tools, search_tools, taxonomy_tools  # noqa: F401
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"))
 

@@ -86,5 +86,6 @@ def list_records(collateral_name: str, limit, auth_token: str) -> dict:
     return {
         "collaterals": items,
         "count": len(items),
+        "metadata": {"source": "LOS API", "count_scope": "returned page only", "tenant_total_known": False, "supported_filters": ["collateral_name"], "limit": limit},
         "message": f"Showing up to {limit}; narrow with collateral_name if the one you want is missing.",
     }

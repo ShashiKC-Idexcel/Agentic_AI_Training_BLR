@@ -20,6 +20,7 @@ import re
 import uuid
 from datetime import datetime
 from pathlib import Path
+from time import perf_counter
 
 import boto3
 import streamlit as st
@@ -29,9 +30,11 @@ from dotenv import load_dotenv
 HERE = Path(__file__).resolve().parent
 BOOTCAMP = next(
     (p for p in HERE.parents if (p / "setup" / "check_setup.py").exists()),
-    HERE.parents[2],
+    HERE,
 )
 load_dotenv(HERE / "config.env")
+load_dotenv(HERE.parent / ".env")
+load_dotenv(HERE / ".env")
 load_dotenv(BOOTCAMP / ".env")
 load_dotenv(BOOTCAMP / "bootcamp.env")
 
@@ -88,7 +91,7 @@ def _clean(text: str) -> str:
     return text.strip()
 
 
-# Matches lines like "Token: a1b2c3d4e5f6a1b2" or inside a markdown code block
+# Matches lines like "Token: 0000000011111111" or inside a markdown code block
 _TOKEN_LINE_RE = re.compile(
     r"\n?```\s*\n?\s*Token:\s*[a-f0-9]{8,32}\s*\n?```\s*|"   # ```Token: xyz```
     r"\n?Token:\s*[`]?[a-f0-9]{8,32}[`]?\s*",                  # plain Token: xyz
@@ -99,7 +102,8 @@ _TOKEN_LINE_RE = re.compile(
 def _hide_token_line(text: str) -> str:
     """Remove Token: <value> from displayed text.
 
-    Security: the token is a one-time confirmation code the LOS uses to validate writes.
+    The token binds a preview to arguments and is checked by the MCP gate.
+    It is deterministic, not a one-time LOS authorization credential.
     It MUST NOT be shown in the chat UI. It is kept in st.session_state.messages["content"]
     (used for history context) but stripped before rendering or sending to the user.
     """
@@ -135,7 +139,7 @@ def _build_history_context(messages: list) -> str:
 
 
 # -- Agent call ---------------------------------------------------------------
-def collect_agent_response(prompt: str, session_id: str) -> tuple[str, str | None]:
+def collect_agent_response(prompt: str, session_id: str, on_event=None) -> tuple[str, str | None]:
     """Call the deployed AgentCore Runtime, collect all chunks, return (answer, error).
 
     Prepends plain-text conversation history so the agent maintains context across turns,
@@ -147,7 +151,7 @@ def collect_agent_response(prompt: str, session_id: str) -> tuple[str, str | Non
     if not TENANT_TOKEN:
         return "", "TENANT_TOKEN not set in .env -- cannot authenticate."
 
-    client = _boto_session().client("bedrock-agentcore")
+    st.session_state.pop("last_stream", None)
 
     # Prepend history so the agent sees prior tool results and the Token: line
     history = _build_history_context(st.session_state.get("messages", []))
@@ -160,6 +164,10 @@ def collect_agent_response(prompt: str, session_id: str) -> tuple[str, str | Non
     }
 
     try:
+        client = _boto_session().client("bedrock-agentcore")
+        started = perf_counter()
+        counts = {"thinking": 0, "chunk": 0, "done": 0}
+        completed = False
         response = client.invoke_agent_runtime(
             agentRuntimeArn=arn,
             runtimeSessionId=session_id,
@@ -179,6 +187,10 @@ def collect_agent_response(prompt: str, session_id: str) -> tuple[str, str | Non
             except json.JSONDecodeError:
                 continue
             kind = event.get("type") if isinstance(event, dict) else None
+            if kind in counts:
+                counts[kind] += 1
+                if on_event:
+                    on_event(kind, counts)
             if kind == "chunk":
                 chunks.append(event.get("content", ""))
             elif kind == "history":
@@ -186,7 +198,11 @@ def collect_agent_response(prompt: str, session_id: str) -> tuple[str, str | Non
             elif kind == "error":
                 return "", event.get("content", "An error occurred.")
             elif kind == "done":
+                completed = True
                 break
+        st.session_state["last_stream"] = {"events": counts, "seconds": round(perf_counter() - started, 1)}
+        if not completed:
+            return "", "The response stream ended before completion. Check the record before retrying a write."
         return _clean("".join(chunks)), None
     except Exception as exc:
         return "", str(exc)
@@ -195,7 +211,7 @@ def collect_agent_response(prompt: str, session_id: str) -> tuple[str, str | Non
 # -- Page setup ---------------------------------------------------------------
 st.set_page_config(
     page_title="Cync Collateral Agent",
-    page_icon="🏦",
+    page_icon="C",
     layout="wide",
 )
 
@@ -209,16 +225,9 @@ st.markdown("""
 
 # -- Sidebar ------------------------------------------------------------------
 with st.sidebar:
-    try:
-        st.image(
-            "https://www.cyncsoftware.com/wp-content/uploads/2023/01/cync-logo-horizontal.svg",
-            use_container_width=True,
-        )
-    except Exception:
-        st.markdown("### Cync LOS")
-
     st.markdown("## Collateral Agent")
     st.caption("Team 2 - Claude Sonnet 4.6")
+    show_diagnostics = False
     st.divider()
 
     if "session_id" not in st.session_state:
@@ -228,7 +237,8 @@ with st.sidebar:
 
     arn = get_agent_arn()
     if arn:
-        st.success("Agent Online", icon="✅")
+        st.success("Runtime configured", icon="✅")
+        st.caption("Runtime discovery alone does not prove tool connectivity.")
         st.caption(f"`{arn[-30:]}`")
     else:
         st.error("Agent Offline", icon="❌")
@@ -244,31 +254,48 @@ with st.sidebar:
 
     st.caption(f"Session: `{st.session_state.session_id[:22]}...`")
 
-    if st.button("New Conversation", use_container_width=True):
+    if st.button("New Conversation", width="stretch"):
         st.session_state.session_id = f"{TEAM_PREFIX}-{uuid.uuid4()}"
         st.session_state.messages = []
         get_agent_arn.clear()
         st.session_state.pop("arn_error", None)
         st.rerun()
 
-    if st.button("Retry Connection", use_container_width=True):
+    if st.button("Retry Connection", width="stretch"):
         get_agent_arn.clear()
         st.session_state.pop("arn_error", None)
         st.rerun()
 
+    if st.button("Check gateway tools", width="stretch"):
+        from gateway_check import list_tools
+        try:
+            with st.spinner("Checking MCP discovery..."):
+                discovered = list_tools(profile=AWS_PROFILE, region=REGION, stack=STACK_NAME)
+            st.session_state["gateway_health"] = {"tools": discovered, "checked": datetime.now().strftime("%H:%M:%S")}
+        except Exception as exc:
+            st.session_state["gateway_health"] = {"error": str(exc)[:250]}
+    if health := st.session_state.get("gateway_health"):
+        if "error" in health:
+            st.error(f"Gateway check failed: {health['error']}")
+        else:
+            st.success(f"{len(health['tools'])} tools discovered at {health['checked']}")
+            with st.expander("Discovered tools"):
+                st.write(sorted(health["tools"]))
+            st.caption("Discovery checks the gateway, not tenant JWT validity or LOS writes.")
+
     st.divider()
     st.markdown("**Quick actions:**")
     quick = [
+        ("Search records",    "List collateral records"),
         ("List types",        "Show me all collateral types"),
         ("View record",       "Show me collateral XYZ0045836COL"),
         ("List subtypes",     "What subtypes are under Equipment?"),
         ("Lien positions",    "What lien positions are available?"),
         ("Create type",       "Create a collateral type called Boat Equipment"),
         ("Update value",      "Update collateral XYZ0045836COL -- change the value to 175000"),
-        ("Delete record",     "Delete collateral XYZ0045836COL"),
     ]
     for label, q in quick:
-        if st.button(label, use_container_width=True, key=f"q_{label}"):
+        if st.button(label, width="stretch", key=f"q_{label}"):
             st.session_state.prefill = q
             st.rerun()
 
@@ -282,6 +309,10 @@ with st.sidebar:
 
 
 # -- Main chat ----------------------------------------------------------------
+logo = HERE / "assets" / "cync-logo.webp"
+if logo.exists():
+    st.image(str(logo), width=220)
+
 st.markdown("## Cync LOS -- Collateral Agent")
 st.caption("Team 2 Capstone - Powered by Claude Sonnet 4.6 on AWS Bedrock AgentCore")
 
@@ -299,8 +330,22 @@ for msg in st.session_state.messages:
             )
 
 # -- Chat input ---------------------------------------------------------------
+confirmation_reply = ""
+messages = st.session_state.messages
+if messages and messages[-1]["role"] == "assistant" and _TOKEN_LINE_RE.search(messages[-1]["content"]):
+    st.info("Review the preview above. Confirm to save, or cancel to discard the pending action.")
+    confirm_column, cancel_column = st.columns(2)
+    if confirm_column.button("Confirm reviewed change", type="primary", width="stretch"):
+        confirmation_reply = "Yes, confirm the exact change in the latest preview."
+    if cancel_column.button("Cancel pending change", width="stretch"):
+        for message in messages:
+            if message["role"] == "assistant":
+                message["content"] = _hide_token_line(message["content"])
+        messages.append({"role": "assistant", "content": "Pending change canceled. Nothing was submitted by this action."})
+        st.rerun()
+
 prefill = st.session_state.pop("prefill", "")
-prompt = st.chat_input("Ask about collateral types, records, subtypes...") or prefill
+prompt = st.chat_input("Ask about collateral types, records, subtypes...") or confirmation_reply or prefill
 
 if prompt:
     now = datetime.now().strftime("%H:%M:%S")
@@ -311,8 +356,15 @@ if prompt:
     st.session_state.messages.append({"role": "user", "content": prompt, "time": now})
 
     with st.chat_message("assistant"):
+        stream_status = st.empty()
+        last_update = [0.0]
+        def show_stream_event(kind, counts):
+            now_tick = perf_counter()
+            if show_diagnostics and (kind == "done" or now_tick - last_update[0] >= 0.3):
+                stream_status.caption(f"Runtime stream: thinking {counts['thinking']} | chunks {counts['chunk']} | done {counts['done']}")
+                last_update[0] = now_tick
         with st.spinner("Working on it..."):
-            answer, error = collect_agent_response(prompt, st.session_state.session_id)
+            answer, error = collect_agent_response(prompt, st.session_state.session_id, on_event=show_stream_event)
 
         if error:
             st.error(f"Error: {error}")
@@ -330,6 +382,13 @@ if prompt:
         "content": final,
         "time": datetime.now().strftime("%H:%M:%S"),
     })
+    st.rerun()
+
+if st.session_state.messages:
+    if show_diagnostics and (stream := st.session_state.get("last_stream")):
+        st.caption(f"Last response: {stream['seconds']}s | SSE events: {stream['events']}")
+    transcript = "\n\n".join(f"{m['role'].title()}: {_hide_token_line(m['content'])}" for m in st.session_state.messages)
+    st.download_button("Export conversation", transcript, file_name="collateral-conversation.txt", mime="text/plain")
 
 
 # -- Welcome ------------------------------------------------------------------

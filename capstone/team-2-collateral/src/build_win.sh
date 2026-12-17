@@ -54,6 +54,7 @@ uv pip install \
     --quiet
 cp "${HERE}/mcp/"*.py "${BUILD}/mcp/"
 cp -r "${HERE}/mcp/tools" "${BUILD}/mcp/"
+cp -r "${HERE}/mcp/services" "${BUILD}/mcp/"
 find "${BUILD}/mcp" -name '__pycache__' -type d -prune -exec rm -rf {} +
 "$PYTHON" -c "
 import zipfile, pathlib

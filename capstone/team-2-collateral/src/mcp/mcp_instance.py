@@ -23,7 +23,7 @@ Read tools: list types, get subtypes with policy parameters, get lien position a
 other catalogs, get full collateral snapshot by record ID.
 
 Write tools: create type, create subtype, create collateral record, update collateral
-record, delete collateral record. ALL writes are behind a confirmation gate --
+record, delete collateral record; update/delete custom types and subtypes. ALL writes are behind a confirmation gate --
 the first call returns a preview with requiresConfirmation; nothing is written
 until the same call is made again with the returned confirmationToken.
 </role>

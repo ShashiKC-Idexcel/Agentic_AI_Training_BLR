@@ -132,7 +132,7 @@ def _put(path: str, body: dict, token: str) -> dict:
     except httpx.ConnectError:
         return {"error": "Cannot reach the LOS API -- check VPN or network connection."}
     logger.info("PUT %s -> %s", path, resp.status_code)
-    if resp.status_code in (200, 201):
+    if resp.status_code in (200, 201, 204):
         return resp.json() if resp.text else {"success": True}
     return _friendly_error(resp.status_code, body.get("collateralId") or "")
 
@@ -406,6 +406,7 @@ def create_collateral_subtype(
         "max_lien_limit": effective_lien,
         "recovery_rate": rr,
         "collateral_code": collateral_code,
+        "sub_type_description": sub_type_description,
     }
 
     gate = confirmation_gate(
@@ -549,6 +550,9 @@ def create_collateral(
     if collateral_value is not None and collateral_value < 0:
         return {"error": "collateral_value must be 0 or greater."}
 
+    if owner_percent is not None and not 0 <= owner_percent <= 100:
+        return {"error": "owner_percent must be between 0 and 100."}
+
     args = {
         "collateral_name": name,
         "sub_type_id": sub_type_id,
@@ -556,6 +560,9 @@ def create_collateral(
         "owner_percent": owner_percent,
         "collateral_value": collateral_value,
         "valuation_source_id": valuation_source_id,
+        "ownership_type_id": ownership_type_id,
+        "valuation_date": valuation_date,
+        "description": description,
     }
 
     gate = confirmation_gate(
@@ -564,7 +571,7 @@ def create_collateral(
             "collateralName": name,
             "subTypeId": sub_type_id,
             "ownerEntityId": owner_entity_id,
-            "ownerPercent": owner_percent or 100,
+            "ownerPercent": owner_percent if owner_percent is not None else 100,
             "ownershipTypeId": ownership_type_id,
             "collateralValue": collateral_value,
             "valuationSourceId": valuation_source_id,
@@ -592,7 +599,7 @@ def create_collateral(
         payload["description"] = description
     owner_entry: dict = {
         "entityId": owner_entity_id,
-        "ownerPercent": owner_percent or 100,
+        "ownerPercent": owner_percent if owner_percent is not None else 100,
         "isPrimaryOwner": True,
     }
     if ownership_type_id is not None:

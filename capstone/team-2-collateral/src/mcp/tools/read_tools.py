@@ -28,6 +28,10 @@ NO_TOKEN_ERROR = {"error": "No user token reached this tool -- ask the user to s
 NOT_CONFIGURED_ERROR = {"error": "LOS_API_BASE_URL is not configured -- check the runtime environment."}
 
 
+def _first(record, *keys):
+    return next((record[k] for k in keys if record.get(k) is not None), None)
+
+
 def _base_url() -> str:
     return os.environ.get("LOS_API_BASE_URL", "").rstrip("/")
 
@@ -115,8 +119,11 @@ def _json_body(method: str, path: str, response: "httpx.Response") -> dict:
 #   - Returns count + clear empty message
 # =============================================================================
 @mcp.tool()
-def list_collateral_types(auth_token: str = "") -> dict:
-    """List all active collateral types for this tenant.
+def list_collateral_types(auth_token: str = "", name_filter: str = "", limit: int = 50, offset: int = 0) -> dict:
+    """List collateral types from the real tenant API, with optional name filter and paging.
+
+    Default returns at most 50. Use name_filter to resolve a name; use offset for subsequent
+    pages. count is matching total; returned_count is this page. Never claim a page is all types.
 
     Returns each type's ID, name, typeCode, and whether it is a system base type.
     System base types (is_base=true) cannot be deleted -- only custom types can.
@@ -128,6 +135,8 @@ def list_collateral_types(auth_token: str = "") -> dict:
 
     DB source: coll.tb_main_type (is_deleted=false, is_active=true)
     """
+    if not 1 <= limit <= 200 or offset < 0:
+        return {"error": "limit must be 1-200 and offset must be nonnegative."}
     data = _get("/collateral/mainType", auth_token, "collateral types")
     if isinstance(data, dict) and "error" in data:
         return data
@@ -144,11 +153,16 @@ def list_collateral_types(auth_token: str = "") -> dict:
         key=lambda t: t.get("mainTypeName") or t.get("main_type_name") or ""
     )
     all_types = base_types + custom_types
+    if name_filter.strip():
+        all_types = [t for t in all_types if name_filter.strip().casefold() in (t.get("mainTypeName") or t.get("main_type_name") or "").casefold()]
+    page = all_types[offset:offset + limit]
 
     return {
         "count": len(all_types),
-        "system_types_count": len(base_types),
-        "custom_types_count": len(custom_types),
+        "returned_count": len(page),
+        "metadata": {"source": "LOS API", "entity": "collateral_types", "offset": offset, "limit": limit, "has_more": offset + len(page) < len(all_types), "next_offset": offset + len(page) if offset + len(page) < len(all_types) else None},
+        "system_types_count": sum(bool(t.get("isBase") or t.get("is_base")) for t in all_types),
+        "custom_types_count": sum(not (t.get("isBase") or t.get("is_base")) for t in all_types),
         "types": [
             {
                 "mainTypeId": t.get("mainTypeId") or t.get("main_type_id"),
@@ -157,7 +171,7 @@ def list_collateral_types(auth_token: str = "") -> dict:
                 "isBase": bool(t.get("isBase") or t.get("is_base")),
                 "isActive": bool(t.get("isActive", True)),
             }
-            for t in all_types
+            for t in page
         ],
     }
 
@@ -223,8 +237,8 @@ def get_collateral_subtypes(main_type_id: int, auth_token: str = "") -> dict:
             {
                 "subTypeId": st.get("subTypeId") or st.get("sub_type_id"),
                 "subTypeName": st.get("subTypeName") or st.get("sub_type_name"),
-                "ltv": st.get("ltv") or st.get("loanToValue") or st.get("loan_to_value"),
-                "policyDiscount": st.get("policyCollateralDiscount") or st.get("policy_coll_discount"),
+                "ltv": _first(st, "ltv", "loanToValue", "loan_to_value"),
+                "policyDiscount": _first(st, "policyCollateralDiscount", "policy_coll_discount"),
                 "ltvPlusDiscount": f"{st.get('ltv', 0)} + {st.get('policyCollateralDiscount', 0)} = {round((st.get('ltv') or 0) + (st.get('policyCollateralDiscount') or 0), 1)}",
                 # Resolve numeric catalog FK to human-readable lien position
                 "maxLienLimit": _LIEN_CATALOG.get(
@@ -232,12 +246,10 @@ def get_collateral_subtypes(main_type_id: int, auth_token: str = "") -> dict:
                     st.get("maxLienLimit") or st.get("max_lien_limit")  # fallback: return as-is if not in map
                 ),
                 "maxLienLimitId": st.get("maxLienLimit") or st.get("max_lien_limit"),
-                "recoveryRate": st.get("recoveryRate") or st.get("recovery_rate"),
+                "recoveryRate": _first(st, "recoveryRate", "recovery_rate"),
                 "collateralCode": st.get("collateralCode") or st.get("collateral_code"),
                 "isBase": bool(st.get("isBase") or st.get("is_base")),
-                "sections": st.get("sections") or st.get("components") or [
-                    "Overview", "Collateral Files", "Pledged Loans"
-                ],
+                "sections": st.get("sections") or st.get("components") or [],
             }
             for st in items
         ],
@@ -412,9 +424,9 @@ def get_collateral_catalogs(catalog_type: str = "all", auth_token: str = "") -> 
     }
 
     if catalog_type == "all":
-        return {"catalogs": _STATIC_CATALOGS}
+        return {"catalogs": _STATIC_CATALOGS, "metadata": {"source": "reference_catalog_snapshot", "live": False, "warning": "Static catalog IDs have not been verified for this tenant in this call."}}
     elif catalog_type in _STATIC_CATALOGS:
-        return {catalog_type: _STATIC_CATALOGS[catalog_type]}
+        return {catalog_type: _STATIC_CATALOGS[catalog_type], "metadata": {"source": "reference_catalog_snapshot", "live": False}}
     else:
         supported = list(_STATIC_CATALOGS.keys()) + ["all"]
         return {
@@ -442,7 +454,7 @@ def get_collateral_snapshot(collateral_id: str, auth_token: str = "") -> dict:
     Collateral ID format: alphanumeric ending in COL (e.g. XYZ0027727COL, XYZ0045836COL).
 
     Do NOT use:
-    - To search by name -- there is no search tool in this version
+    - To search by name -- use list_collaterals instead
     - After get_loan_pledges -- it already contains full per-record detail
     - For entity/borrower collateral listing -- use a separate entity tool
 

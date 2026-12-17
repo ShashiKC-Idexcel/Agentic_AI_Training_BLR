@@ -1,0 +1,4 @@
+-r requirements.txt
+-r mcp/requirements.txt
+pytest>=8,<10
+strands-agents==1.55.1

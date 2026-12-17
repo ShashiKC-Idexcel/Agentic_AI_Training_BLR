@@ -1,155 +1,112 @@
-# Team 2 – Collateral Agent
+# Team 2 - Collateral Agent
 
-**Team name:** Team 2 – Collateral  
-**Group leader / participant:** Venkatasai P  
-**Training:** Agentic AI Bootcamp – Bangalore (BLR)
+Venkatasai P | Agentic AI Bootcamp BLR | Python, Strands, FastMCP, Bedrock AgentCore and Streamlit.
 
-## Problem statement
+The chat UI invokes the deployed POC agent. The model selects typed MCP tools; tenant authentication is injected by AuthTokenHook. Every mutation produces a preview and requires a matching token on a later confirmed call. Each invocation opens and closes its own MCP session, avoiding the gateway's 15-minute session-lifetime failure.
 
-Loan officers in Cync LOS need to look up collateral records, manage the collateral taxonomy
-(types and subtypes), and safely create or modify records — all without leaving their workflow.
-Doing this through the admin UI requires multiple screens and is error-prone for bulk or
-exploratory work.
+## What is supported
 
-## Solution overview
+| Entity | List/read | Create | Update | Delete |
+|---|---|---|---|---|
+| Collateral types | Filter by name and page through matching types | Custom type | Rename/status for custom types | Custom type without subtypes |
+| Collateral subtypes | List under a parent type | Policy parameters + default sections | Name, policy fields, description/status for custom subtypes | Custom subtype; LOS rejects dependencies |
+| Collateral records | Name search and snapshot by record ID | Requires existing subtype and owner | GET current -> merge changed fields -> PUT full record | Preview and LOS dependency validation |
 
-A conversational agent deployed on **AWS Bedrock AgentCore Runtime** that wraps the Cync LOS
-Collateral REST API as MCP tools. Users ask questions in natural language; the agent calls the
-right tool, resolves catalog IDs to human-readable labels, and returns formatted results.
+There are **15 tools: 6 read and 9 write**. These describe implemented capabilities, not universal permissions. The current LOS token returned HTTP 403 for confirmed type creation; full live taxonomy CRUD therefore remains blocked until an authorized credential is available. All six read tools passed live checks, the record-update UI flow passed live, and 87 local tests pass. System/base taxonomy cannot be changed through the new taxonomy tools. There is no automatic dependency deletion. Parent/subtype reassignment on existing items, pledging, BBC, entity/loan search and arbitrary record filters are outside this capstone's tool scope.
 
-Write operations use a **two-step confirmation gate**: the first call always returns a preview
-with a cryptographic token; the actual write only happens on the second call when the user
-explicitly confirms with that token. This prevents accidental mutations.
+Listing types defaults to 50 rows, with a name filter, returned count, total matching count and next offset. A page is never a complete tenant inventory unless metadata says it is complete. Record search returns up to 50 and does not know the tenant total. One catalog helper is explicitly labeled a static reference snapshot; the lien catalog tool reads LOS. No tool metadata can guarantee the model never hallucinates.
 
-## Architecture
+## Run on a teammate's Windows computer
 
-![Architecture](docs/architecture.svg)
+### 1. Prerequisites
 
-```
-Streamlit UI / invoke.py
-       |  invoke_agent_runtime (HTTPS + SSE)
-       v
-AgentCore Agent Runtime  (Claude Sonnet 4.6, extended thinking, Guardrails)
-       |  MCP/SSE via AgentCore Gateway
-       v
-AgentCore MCP Gateway  (SigV4-authenticated, DYNAMIC listing)
-       |  REST / HTTPS (Bearer token)
-       v
-Cync LOS REST API  (losdevapi.cyncsoftware.com)
-       |
-       v
-PostgreSQL RDS  (schema: coll.*)
+Install Python 3.12 or 3.13, Git and AWS CLI v2. Obtain authorized access to the POC account and LOS test tenant. Ask the trainer for the IAM Identity Center start/issuer URL, SSO region, POC account and permitted role; these values cannot be inferred from a Git clone. Do not share someone else's SSO cache or JWT.
+
+### 2. Clone the feature branch
+
+```powershell
+git clone --branch venkatasai-p https://github.com/Venkat-idexcel/Agentic_AI_Training_BLR.git
+cd Agentic_AI_Training_BLR\capstone\team-2-collateral
 ```
 
-## Tech stack
+For an existing checkout, commit/stash your own changes first, then switch to `venkatasai-p` and use `git pull --ff-only origin venkatasai-p`.
 
-| Component | Technology |
-|-----------|-----------|
-| Language / framework | Python 3.13, Strands SDK, FastMCP |
-| LLM / model provider | Amazon Bedrock — Claude Sonnet 4.6 (`us.anthropic.claude-sonnet-4-6`) |
-| Runtime | AWS Bedrock AgentCore Runtime (ARM64) |
-| Tools / APIs | Cync LOS REST API, 10 MCP tools (5 read + 5 write) |
-| Infrastructure | SAM / CloudFormation, S3 (artifact storage) |
-| Testing | pytest — 37 unit tests |
-| Demo UI | Streamlit |
+### 3. Create a local environment and install UI dependencies
 
-## Tools (10 total)
-
-### Read tools
-| Tool | What it does |
-|------|-------------|
-| `list_collateral_types` | All active main types from `coll.tb_main_type` |
-| `get_collateral_subtypes` | Subtypes with LTV, lien position (resolved from catalog), recovery rate |
-| `get_lien_position_catalog` | 1st–4th lien position catalog values |
-| `get_collateral_catalogs` | 7 catalog types: valuation source, lien type, ownership, etc. |
-| `get_collateral_snapshot` | Full collateral record with all catalog IDs resolved to labels |
-
-### Write tools (all behind confirmation gate)
-| Tool | What it does |
-|------|-------------|
-| `create_collateral_type` | Add a new main type, auto-derive `type_code` |
-| `create_collateral_subtype` | Add a rated subtype: LTV, discount, `recovery_rate` (NOT NULL) |
-| `create_collateral` | Create a new collateral record |
-| `update_collateral` | Partial field update (only changed fields sent) |
-| `delete_collateral` | Permanent delete with prerequisites listed in preview |
-
-## Setup & run
-
-```bash
-cd src
-
-# Install dependencies
-pip install -r agent/requirements.txt
-pip install -r mcp/requirements.txt
-
-# Copy env template and fill in your values
-cp ../.env.example .env
-
-# Run tests
-pytest tests -q
-
-# Start the MCP server locally (inspect via http://localhost:8000/mcp)
-python mcp/server.py
-
-# Invoke the deployed agent
-python invoke.py "Show me all collateral types"
-
-# Two-step write confirmation
-python invoke.py "Create a collateral type called Boat Equipment"
-python invoke.py --session <session-id> "Yes, go ahead"
-
-# Launch the Streamlit demo UI
-streamlit run ui.py
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r src/requirements.txt
 ```
 
-## Demo
+If only Python 3.13 is installed, use `py -3.13`. The UI is a client; installing its requirements does not deploy or run the agent locally. You do not need `los_agents_common` or the service repository to use the deployed agent.
 
-### Sample read query
-```
-> Show me all collateral types
+### 4. Configure the client
 
-Here are the available collateral types:
-
-| ID      | Name                      | Code    | System |
-|---------|---------------------------|---------|--------|
-| 1000001 | Account Receivables       | ACCREC  | Yes    |
-| 1000003 | Equipment                 | EQP     | Yes    |
-...
+```powershell
+Copy-Item .env.example .env
+notepad .env
 ```
 
-### Sample write (confirmation gate)
-```
-> Create a collateral type called Heavy Machinery
+Set `TENANT_TOKEN` to your authorized LOS tenant JWT. Leave `TEAM_PREFIX=team-2` and region `us-east-1` when using this team's stack. AWS and LOS credentials are separate. The app reads this capstone-directory `.env`; never commit it or paste it into screenshots.
 
-| Field       | Value         |
-|-------------|---------------|
-| Type Name   | Heavy Machinery |
-| Type Code   | HEAVMACH      |
-| System Type | No (custom)   |
+### 5. Configure AWS SSO once, then sign in
 
-Would you like to confirm? (Reply "Yes, go ahead")
-
-> Yes, go ahead
-
-Collateral type "Heavy Machinery" (ID: 1000013) created successfully.
+```powershell
+aws configure sso --profile poc-agents
+aws sso login --profile poc-agents
+aws sts get-caller-identity --profile poc-agents
 ```
 
-See [`docs/evals.md`](docs/evals.md) for 5 eval presets covering all scenarios.
+Use the trainer-provided configuration. For this deployment, the expected POC account is `614414489128`. The selected role needs CloudFormation stack/output read access and permission to invoke the team AgentCore runtime; gateway discovery additionally needs access to its endpoint. The backend execution role's model/API permissions are separate. The shared deployment must remain running for the UI to work.
 
-## Challenges & learnings
+### 6. Start the app
 
-- **ARM64 cross-compilation on Windows** — `uv pip install --python-platform aarch64-manylinux_2_28`
-  is mandatory; `pip` on Windows produces x86-64 extensions that crash the ARM64 runtime.
-- **Double-encoded Unicode in docstrings** — Windows `cp1252` vs UTF-8 mismatch caused
-  `check_day.py` to crash reading source files; fixed by keeping docstrings ASCII-only.
-- **Strands streams tool calls as chunk events** — `<function_calls>` XML appears inline in
-  the SSE stream; fixed with `_strip_tool_xml()` in `invoke.py` and `_clean()` in `ui.py`.
-- **Catalog ID resolution** — the LOS API returns integer catalog IDs (e.g. `1000008` = "1st lien").
-  Read tools resolve these to human-readable strings by joining the catalog table.
+```powershell
+$env:AWS_PROFILE = "poc-agents"
+$env:AWS_REGION = "us-east-1"
+.\.venv\Scripts\python.exe -m streamlit run src/ui.py --server.address 127.0.0.1 --server.port 8501
+```
 
-## Future improvements
+Open http://127.0.0.1:8501. If busy, choose an unused port such as 8507. The interface is chat-only with a local logo. Demo and architecture guides are documentation, not UI pages. Click Check gateway tools; expect 15 tools after the matching deployment is complete. Gateway discovery does not prove tenant authentication. Ask a real read next.
 
-- Add search / filter tools (search by entity, value range, type)
-- Persist session history to DynamoDB for multi-device access
-- Add a webhook-based notification tool when a pledge changes
-- Extend confirmation gate to bind token to user identity and session turn (matches production)
+### 7. Try reads and confirmed writes
+
+```text
+List collateral types matching Equipment
+Show subtypes under Equipment
+Show me collateral XYZ0045836COL
+```
+
+For a permitted update, specify the exact record and changed value, review the preview, click Confirm reviewed change, then ask for a new read. Do not use someone else's collateral for testing. The record above is a known POC demo record; check authorization and current state before changing it. Cancel discards the pending UI confirmation context. Transport diagnostics are kept out of the chat UI; a fresh read is the proof that a write was saved.
+
+### 8. Tests and CLI (optional)
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r src/requirements-dev.txt
+.\.venv\Scripts\python.exe -m pytest src/tests -q -p no:cacheprovider
+.\.venv\Scripts\python.exe src/gateway_check.py --profile poc-agents
+.\.venv\Scripts\python.exe src/invoke.py "Show me collateral XYZ0045836COL"
+```
+
+The CLI prints a session ID; pass the same `--session <id>` on a confirmation turn. Recent CLI history is local under `%LOCALAPPDATA%/CyncCollateralAgent/sessions/`; it is not synchronized between computers. Neither Git nor the UI creates AWS/LOS access automatically.
+
+## Troubleshooting
+
+- AWS SSO expired: run `aws sso login --profile poc-agents` again.
+- Actual LOS authentication failure: refresh the authorized JWT in `.env`, restart Streamlit and use New Conversation. `MCP Session terminated` is a different transport problem, not proof of LOS expiry.
+- Stack missing: check profile, account, region and TEAM_PREFIX. The runtime is discovered from the existing stack outputs.
+- Tool discovery failure: see [operations](docs/OPERATIONS.md). A stack marked UPDATE_COMPLETE does not prove tools work.
+- Dependency refusal: do not delete dependents automatically; explain the restriction and review them.
+- Write timeout: outcome unknown; read the record before retrying.
+
+## Deployment and limitations
+
+Publishing this branch shares source and client features; it does not provision a new backend. To redeploy, the trainer needs the service repo's shared library, bootcamp environment, artifact bucket, existing IAM roles, SAM CLI, uv and Git Bash on Windows. `src/build_win.sh` packages Linux ARM64 Python 3.13 dependencies, tools AND services into versioned S3 ZIPs and deploys the team stack. Follow the bootcamp source checkout workflow in [operations](docs/OPERATIONS.md), not the UI-only setup above.
+
+The gateway currently uses AuthorizerType NONE. Requests are signed by the client, and gateway-to-runtime calls use its execution role; signing alone does not mean the gateway enforces IAM caller authentication. This is a POC configuration. The model role lives in a separate account and uses the configured guardrail. Adaptive thinking is configurable, not assumed enabled.
+
+Confirmation tokens bind arguments; they are deterministic and do not independently enforce expiring user/session-bound approval. Unspecified update fields are preserved, but production concurrent edits require version checks. Client-held conversation text is not durable AgentCore Memory. These are explicit remaining hardening items, not claims of complete production parity.
+
+## Evidence and reference comparison
+
+See [use cases and validation](docs/USE_CASES.md), [operations](docs/OPERATIONS.md), [architecture](docs/architecture.svg), [demo/Q&A](docs/DEMO_GUIDE.md), and [original five eval presets](docs/evals.md). Live-tested scenarios and mocked tests are distinguished in the use-case matrix. The production reference includes broader pledge/BBC/entity workflows which were deliberately not copied into this capstone.

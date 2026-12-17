@@ -74,7 +74,9 @@ def _strip_tool_xml(text: str) -> str:
 
 HERE = Path(__file__).resolve().parent
 load_dotenv(HERE / "config.env")
-BOOTCAMP = next(p for p in HERE.parents if (p / "setup" / "check_setup.py").exists())  # the cync-agent-bootcamp folder
+BOOTCAMP = next((p for p in HERE.parents if (p / "setup" / "check_setup.py").exists()), HERE)
+load_dotenv(HERE.parent / ".env")
+load_dotenv(HERE / ".env")
 load_dotenv(BOOTCAMP / ".env")            # your TENANT_TOKEN
 load_dotenv(BOOTCAMP / "bootcamp.env")    # shared settings (AWS_REGION, ...)
 
@@ -90,6 +92,8 @@ def main() -> None:
     parser.add_argument("--session", help="reuse a session id to continue a conversation (e.g. to confirm a write)")
     parser.add_argument("--verbose", action="store_true", help="show thinking events (agent reasoning)")
     args = parser.parse_args()
+    if args.session and not re.fullmatch(r"[A-Za-z0-9_-]{33,200}", args.session):
+        parser.error("session must be 33-200 letters, digits, underscores or hyphens")
 
     region = os.environ["AWS_REGION"]
     stack = f"{os.environ['TEAM_PREFIX']}-capstone"
@@ -101,7 +105,13 @@ def main() -> None:
     arn = agent_runtime_arn(boto3.client("cloudformation", region_name=region), stack)
     client = boto3.client("bedrock-agentcore", region_name=region)
 
-    payload = {"prompt": args.prompt, "authToken": token, "sessionId": session_id}
+    # Store conversation text locally so --session actually continues a conversation.
+    history_dir = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "CyncCollateralAgent" / "sessions"
+    history_path = history_dir / f"{session_id}.json"
+    history = json.loads(history_path.read_text(encoding="utf-8")) if history_path.exists() else []
+    prefix = "\n".join(f"{m['role']}: {m['content']}" for m in history[-6:])
+    prompt = f"[Conversation history]\n{prefix}\n[End of history]\n{args.prompt}" if prefix else args.prompt
+    payload = {"prompt": prompt, "authToken": token, "sessionId": session_id}
     response = client.invoke_agent_runtime(
         agentRuntimeArn=arn,
         runtimeSessionId=session_id,
@@ -134,11 +144,15 @@ def main() -> None:
             print(f"[thinking] {_safe(event.get('content', ''))}")
         elif kind == "error":
             print(f"\n[error] {_safe(event.get('content', ''))}")
+            raise SystemExit(1)
         elif kind == "done":
             # Print the full cleaned response only after all chunks are collected.
             # This strips <function_calls> / <function_response> XML that Strands
             # streams inline with the text content.
             answer = _strip_tool_xml("".join(chunks))
+            history.extend([{"role": "User", "content": args.prompt}, {"role": "Agent", "content": answer}])
+            history_dir.mkdir(parents=True, exist_ok=True)
+            history_path.write_text(json.dumps(history[-6:]), encoding="utf-8")
             print(_safe(answer))
             print("\n[done]")
 
