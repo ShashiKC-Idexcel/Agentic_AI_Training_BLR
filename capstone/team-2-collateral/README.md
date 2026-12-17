@@ -23,7 +23,7 @@ explicitly confirms with that token. This prevents accidental mutations.
 
 ## Architecture
 
-![Architecture](docs/architecture.svg)
+![Architecture](docs/connection-diagram.svg)
 
 ```
 Streamlit UI / invoke.py
