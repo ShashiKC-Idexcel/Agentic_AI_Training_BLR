@@ -19,7 +19,7 @@ INSTRUCTIONS = """Collateral Agent MCP server — Cync LOS (Team 2 Capstone).
 Full collateral lifecycle access: taxonomy configuration (types and subtypes),
 collateral record creation, viewing, updating, and deletion.
 
-Read tools: list types, get subtypes with policy parameters, get lien position and
+Read tools: list collateral records by name, list types, get subtypes with policy parameters, get lien position and
 other catalogs, get full collateral snapshot by record ID.
 
 Write tools: create type, create subtype, create collateral record, update collateral
@@ -49,6 +49,8 @@ Type/Subtype:
 - collateralCode ≤10 chars, globally unique.
 
 Collateral records:
+- list_collaterals takes an optional NAME fragment (no ID, no other filters). Given only a name, call it
+  first; if several match, ask the user which collateralId.
 - get_collateral_snapshot returns full detail (owners, pledges, valuation, address).
 - update_collateral: pass ONLY the fields that change — LOS merges with existing record.
 - delete_collateral: check pledges first (snapshot shows them). LOS refuses deletion while pledged.

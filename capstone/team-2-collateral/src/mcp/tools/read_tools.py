@@ -68,6 +68,29 @@ def _get(path: str, token: str, context: str = "") -> dict | list:
     return resp.json()
 
 
+def _post(path: str, body: dict, token: str, context: str = "") -> dict | list:
+    """Shared POST helper for read-only search endpoints - returns parsed JSON or error dict."""
+    bare = _bare(token)
+    if not bare:
+        return {"error": "No user token reached this tool — ask the user to sign in again."}
+    try:
+        resp = httpx.post(f"{_base_url()}{path}", headers=_auth_headers(bare), json=body, timeout=TIMEOUT)
+    except httpx.TimeoutException:
+        logger.warning("POST %s timed out after %ss", path, TIMEOUT)
+        return {"error": "LOS did not respond in time — try again shortly."}
+    except httpx.ConnectError as exc:
+        logger.error("POST %s could not connect: %s", path, exc)
+        return {"error": "Cannot reach the LOS API — check VPN or network connection."}
+    logger.info("POST %s -> %s", path, resp.status_code)
+    if resp.status_code != 200:
+        return _friendly_error(resp.status_code, context)
+    try:
+        return resp.json()
+    except ValueError:
+        logger.error("POST %s returned non-JSON body", path)
+        return {"error": "LOS returned an unreadable response."}
+
+
 # =============================================================================
 # TOOL 1 — list_collateral_types
 # Endpoint: GET /collateral/mainType
@@ -406,7 +429,7 @@ def get_collateral_snapshot(collateral_id: str, auth_token: str = "") -> dict:
     Collateral ID format: alphanumeric ending in COL (e.g. XYZ0027727COL, XYZ0045836COL).
 
     Do NOT use:
-    - To search by name — there is no search tool in this version
+    - To search by name — use list_collaterals, then call this with a collateralId from the result
     - After get_loan_pledges — it already contains full per-record detail
     - For entity/borrower collateral listing — use a separate entity tool
 

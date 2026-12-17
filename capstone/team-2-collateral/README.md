@@ -53,7 +53,7 @@ PostgreSQL RDS  (schema: coll.*)
 | Testing | pytest — 37 unit tests |
 | Demo UI | Streamlit |
 
-## Tools (10 total)
+## Tools (11 total)
 
 ### Read tools
 | Tool | What it does |
@@ -62,6 +62,7 @@ PostgreSQL RDS  (schema: coll.*)
 | `get_collateral_subtypes` | Subtypes with LTV, lien position (resolved from catalog), recovery rate |
 | `get_lien_position_catalog` | 1st–4th lien position catalog values |
 | `get_collateral_catalogs` | 7 catalog types: valuation source, lien type, ownership, etc. |
+| `list_collaterals` | Collateral records (newest first), optional partial-name filter, capped at 50 |
 | `get_collateral_snapshot` | Full collateral record with all catalog IDs resolved to labels |
 
 ### Write tools (all behind confirmation gate)
