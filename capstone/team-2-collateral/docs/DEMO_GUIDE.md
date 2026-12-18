@@ -14,10 +14,10 @@ The panel rates each category **0-5**. Contribution = rating / 5 x weight. The w
 | CRUD & write safety | 20% | Live update 150000 -> 175000 with preview, confirmation and direct read-back; preserved name/subtype/owners/address; gate tests | Rehearse create + read-back and changed-details preview; explain prompt-dependent gate limitations honestly |
 | Deployment | 15% | Successful versioned ARM64 S3 ZIP/SAM deployment; runtime recovery; SSE UI event counts; log groups identified | Prepare one actual request trace with times/session and LOS status; do not claim model invocation logging or gateway access logging is configured without checking |
 | Understanding & safety | 20% | Scope rules, auth hook, token redaction, timeout warnings and operations notes | Any member must explain any selected file; rehearse refusals and ambiguous input; tokens have no expiry/user binding |
-| Tests & demo | 10% | 87 local tests after frontend changes; five original eval presets; UI AppTest checks and live update report | Run tests immediately before demo, rehearse to eight minutes and review all five presets |
+| Tests & demo | 10% | 95 local tests after frontend changes; five original eval presets; UI AppTest checks and live update report | Run tests immediately before demo, rehearse to eight minutes and review all five presets |
 | **Total** | **100%** | **No official score has been assigned** | Panel performance and evidence determine marks |
 
-Example arithmetic only: rating every category 4/5 gives 80%. This is not an estimate of our score. No line/branch coverage percentage has been measured; 87 passing tests does not establish 100% coverage. The largest categories are CRUD/write safety and understanding/safety, together 40%; deployment and read tools add another 30%.
+Example arithmetic only: rating every category 4/5 gives 80%. This is not an estimate of our score. No line/branch coverage percentage has been measured; 95 passing tests does not establish 100% coverage. The largest categories are CRUD/write safety and understanding/safety, together 40%; deployment and read tools add another 30%.
 
 ## Requirement-by-requirement readiness
 
@@ -116,7 +116,7 @@ From the capstone with the bootcamp virtual environment:
 python -m pytest tests -q -p no:cacheprovider
 ```
 
-Explain the confirmed update test: preview sends no HTTP mutation; confirmed call GETs once and PUTs once; body retains owner/address/subtype/name while replacing only value. A failed read prevents PUT. Explain empty-tool retry and changed-create-argument tests. Current baseline is 87 passing tests; report the count from the actual run.
+Explain the confirmed update test: preview sends no HTTP mutation; confirmed call GETs once and PUTs once; body retains owner/address/subtype/name while replacing only value. A failed read prevents PUT. Explain empty-tool retry and changed-create-argument tests. Current baseline is 95 passing tests; report the count from the actual run.
 
 ## Four-minute Q&A: practice answers
 
@@ -128,7 +128,7 @@ Explain the confirmed update test: preview sends no HTTP mutation; confirmed cal
 | Why two runtimes? | One hosts the agent/model loop; one hosts the MCP tool server. Gateway is a separate routing resource. Read/write tools share that MCP runtime. |
 | Why versioned S3 keys? | Changing the package key makes CloudFormation detect and deploy the new runtime artifact. |
 | Why ARM64 wheels? | AgentCore runs Linux ARM64 Python 3.13; incompatible native wheels can prevent startup. |
-| What stops self-confirmation? | The prompt instructs the model to stop; the gate checks bound arguments. There is no independent user/turn approval enforcement yet. Do not claim the hash makes self-confirmation impossible. |
+| What stops self-confirmation? | The ordinary agent route strips model-generated confirmation tokens. The UI/CLI stores a structured pending action and submits its exact arguments only through explicit confirmation. The MCP token still has no expiry/user binding; direct MCP clients are a separate boundary. |
 | Why merge before PUT? | LOS treats PUT as whole-record replacement; omitted fields could be wiped. Concurrent edits still need version/concurrency protection for production. |
 | What happens on timeout? | Report unknown outcome and read before retrying; do not blindly repeat a write. |
 | Where is memory? | UI session state and CLI local session files; recent conversation text is prepended to each request. No durable cross-device memory. |

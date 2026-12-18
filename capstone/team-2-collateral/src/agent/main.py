@@ -20,6 +20,7 @@ from bedrock_agentcore.runtime import BedrockAgentCoreApp
 from los_agents_common.agentcore.hooks import AuthTokenHook
 from gateway_session import gateway_session
 from transport_errors import TransportErrorHook, TRANSPORT_ERROR
+from write_flow import WritePreviewHook, confirm_write, preview_text, outcome_text, recovery_prompt
 from los_agents_common.agentcore.prompt_loader import load_prompt_file
 from los_agents_common.agentcore.session import create_agent, parse_runtime_invocation, system_cache_point
 from los_agents_common.agentcore.streaming import make_event, stream_model_events
@@ -42,16 +43,39 @@ async def agent_invocation(payload, context):
     yield make_event("thinking", content="Working on it...\n")
     try:
         async with gateway_session() as tools:
+            if payload.get("confirmedWrite"):
+                pending = payload["confirmedWrite"]
+                result = await confirm_write(tools, pending, parsed["auth_token"])
+                if result.get("requiresConfirmation"):
+                    pending = {**pending, "confirmationToken": result["confirmationToken"], "preview": result["preview"]}
+                    yield make_event("write_preview", pending=pending)
+                    yield make_event("chunk", content=preview_text(pending))
+                else:
+                    yield make_event("write_result", result=result, attempted={"tool_name": pending["tool_name"], "arguments": pending["arguments"], "preview": pending.get("preview", {})})
+                    yield make_event("chunk", content=outcome_text(result))
+                yield make_event("done", result="")
+                return
             transport = TransportErrorHook()
+            write_flow = WritePreviewHook(recovery=payload.get("recoveryWrite"))
+            recovery_reported = False
             agent = create_agent(
                 system_prompt=[{"text": SYSTEM_PROMPT}, system_cache_point()],
                 tools=tools,
                 # inject_snake_case: the MCP tools declare `auth_token`; FastMCP drops undeclared arguments.
-                hooks=[AuthTokenHook(inject_snake_case=True), transport],
+                hooks=[AuthTokenHook(inject_snake_case=True), transport, write_flow],
             )
-            async for event in stream_model_events(agent, parsed["user_message"], {"authToken": parsed["auth_token"]}):
+            message = recovery_prompt(payload["recoveryWrite"]) if payload.get("recoveryWrite") else parsed["user_message"]
+            async for event in stream_model_events(agent, message, {"authToken": parsed["auth_token"]}):
                 if transport.failed:
                     yield make_event("error", content=TRANSPORT_ERROR)
+                    return
+                if write_flow.recovery_checked and not recovery_reported:
+                    yield make_event("recovery_checked")
+                    recovery_reported = True
+                if write_flow.pending:
+                    yield make_event("write_preview", pending=write_flow.pending)
+                    yield make_event("chunk", content=preview_text(write_flow.pending))
+                    yield make_event("done", result="")
                     return
                 yield event
     except Exception as exc:  # noqa: BLE001 - never show a stack trace to the caller

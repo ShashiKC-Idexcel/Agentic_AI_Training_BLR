@@ -36,7 +36,9 @@ def _send(method, path, token, body=None):
     try:
         response = httpx.request(method, f"{_base_url()}{path}", headers=_auth_headers(_bare(token)), json=body, timeout=TIMEOUT)
     except httpx.RequestError:
-        return {"error": "The request did not complete. The change may or may not have been saved. Read before retrying."}
+        return {"error": "The request did not complete. The change may or may not have been saved. Read before retrying.", "outcome_unknown": True, "retry_allowed": False}
+    if response.status_code >= 500:
+        return {"error": "LOS returned a server error. Read before retrying; the save outcome is unknown.", "outcome_unknown": True, "retry_allowed": False}
     if response.status_code in (200, 201, 204):
         return {"success": True}
     if response.status_code in (400, 409):

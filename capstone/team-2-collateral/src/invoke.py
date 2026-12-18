@@ -15,6 +15,7 @@ import uuid
 from pathlib import Path
 
 import boto3
+from botocore.config import Config
 from dotenv import load_dotenv
 
 # Force stdout to UTF-8 so Unicode agent responses don't crash on Windows cp1252 pipes.
@@ -103,15 +104,32 @@ def main() -> None:
 
     session_id = args.session or f"{os.environ['TEAM_PREFIX']}-{uuid.uuid4()}"   # must be 33+ chars
     arn = agent_runtime_arn(boto3.client("cloudformation", region_name=region), stack)
-    client = boto3.client("bedrock-agentcore", region_name=region)
+    client = boto3.client("bedrock-agentcore", region_name=region, config=Config(connect_timeout=10, read_timeout=180, retries={"total_max_attempts": 1}))
 
     # Store conversation text locally so --session actually continues a conversation.
     history_dir = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "CyncCollateralAgent" / "sessions"
     history_path = history_dir / f"{session_id}.json"
     history = json.loads(history_path.read_text(encoding="utf-8")) if history_path.exists() else []
+    write_path = history_dir / f"{session_id}.write.json"
+    write_state = json.loads(write_path.read_text(encoding="utf-8")) if write_path.exists() else {}
     prefix = "\n".join(f"{m['role']}: {m['content']}" for m in history[-6:])
     prompt = f"[Conversation history]\n{prefix}\n[End of history]\n{args.prompt}" if prefix else args.prompt
     payload = {"prompt": prompt, "authToken": token, "sessionId": session_id}
+    if args.prompt.strip().lower().strip(".! ") in {"yes", "confirm", "proceed", "yes proceed", "yes, go ahead"}:
+        if write_state.get("pending"):
+            payload["confirmedWrite"] = write_state["pending"]
+            write_state = {"uncertain": {"tool_name": payload["confirmedWrite"]["tool_name"], "arguments": payload["confirmedWrite"]["arguments"], "preview": payload["confirmedWrite"].get("preview", {})}}
+        elif write_state.get("uncertain"):
+            name = write_state["uncertain"]["arguments"].get("collateral_name", "")
+            payload["prompt"] = f"Read-only recovery: search collateral records named {name!r}; report matching IDs and values. Do not perform any write."
+    elif write_state.get("pending"):
+        write_state = {}  # cancel/new details must not leave a stale executable preview
+    history_dir.mkdir(parents=True, exist_ok=True)
+    if write_state.get("uncertain") and not payload.get("confirmedWrite"):
+        payload["recoveryWrite"] = write_state["uncertain"]
+        name = write_state["uncertain"]["arguments"].get("collateral_name", "")
+        payload["prompt"] = f"Read-only recovery: use list_collaterals with collateral_name={name!r}. Report matching IDs and values; do not perform writes."
+    write_path.write_text(json.dumps(write_state), encoding="utf-8")
     response = client.invoke_agent_runtime(
         agentRuntimeArn=arn,
         runtimeSessionId=session_id,
@@ -135,6 +153,16 @@ def main() -> None:
         kind = event.get("type") if isinstance(event, dict) else None
         if kind == "chunk":
             chunks.append(event.get("content", ""))
+        elif kind == "write_preview":
+            chunks.clear()
+            write_state = {"pending": event["pending"]}
+            write_path.write_text(json.dumps(write_state), encoding="utf-8")
+        elif kind == "write_result":
+            write_state = {"uncertain": event["attempted"]} if event["result"].get("outcome_unknown") else {}
+            write_path.write_text(json.dumps(write_state), encoding="utf-8")
+        elif kind == "recovery_checked":
+            write_state = {}
+            write_path.write_text(json.dumps(write_state), encoding="utf-8")
         elif kind == "history":
             # Silently discard — invoke.py is stateless (use --session for confirmation flow)
             pass

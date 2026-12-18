@@ -41,4 +41,12 @@ Use the actual UI confirmation controls during rehearsal; a CLI-only test does n
 
 The chat-only UI includes a local logo and no demo/architecture pages. The current registry is 15 tools: six read and nine gated write tools, adding custom type/subtype update and deletion. Types return filtered, paginated results with completeness metadata; static catalogs explicitly identify their source. See USE_CASES.md for live versus mocked coverage and the training README for teammate setup.
 
-The 15-tool release has 87 passing local tests and live success for all six read tools. Confirmed type creation with the current token returned LOS HTTP 403, so live taxonomy CRUD validation remains permission-blocked. This is separate from AWS access and MCP connectivity; use an authorized LOS admin credential rather than bypassing the denial.
+The 15-tool release has 95 passing local tests and live success for all six read tools. Confirmed type creation with the current token returned LOS HTTP 403, so live taxonomy CRUD validation remains permission-blocked. This is separate from AWS access and MCP connectivity; use an authorized LOS admin credential rather than bypassing the denial.
+
+## Create errors and stable confirmation
+
+A LOS HTTP 500 does not establish that no record was saved. POST errors now carry outcome_unknown=true and retry_allowed=false. The UI/CLI consume the old pending action and enter a read-only recovery flow. The normal model path cannot execute mutations by re-supplying a token: a hook removes model-supplied confirmation tokens and returns structured preview events. The UI/CLI stores the exact tool arguments plus preview token separately from chat text and sends them through the explicit confirmation path. Tokens do not expire; never explain a mismatch as expiry.
+
+The create request now resolves mainTypeCode from the real subtype and includes the normalized address/rManager/numberOfCopies fields used by the production reference contract. Missing returned collateral IDs are treated as unknown outcomes, not success. The model must not select owner IDs from examples.
+
+Create confirmation/read-back passed in a real UI test on 2026-12-18 after aligning the payload and LOS timeout with the reference client. The QA delete was refused with HTTP 403 and needs authorized cleanup. For demo use the explicit Confirm reviewed change control. After 5xx/timeout, select Check whether the record was saved; do not keep confirming. Runtime client read timeout is 180 seconds, LOS HTTP timeout is 30 seconds, and automatic runtime-invocation retries are disabled.

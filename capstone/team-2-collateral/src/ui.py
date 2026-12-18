@@ -23,6 +23,7 @@ from pathlib import Path
 from time import perf_counter
 
 import boto3
+from botocore.config import Config
 import streamlit as st
 from dotenv import load_dotenv
 
@@ -139,7 +140,7 @@ def _build_history_context(messages: list) -> str:
 
 
 # -- Agent call ---------------------------------------------------------------
-def collect_agent_response(prompt: str, session_id: str, on_event=None) -> tuple[str, str | None]:
+def collect_agent_response(prompt: str, session_id: str, on_event=None, confirmed_write=None) -> tuple[str, str | None]:
     """Call the deployed AgentCore Runtime, collect all chunks, return (answer, error).
 
     Prepends plain-text conversation history so the agent maintains context across turns,
@@ -162,9 +163,17 @@ def collect_agent_response(prompt: str, session_id: str, on_event=None) -> tuple
         "authToken": TENANT_TOKEN,
         "sessionId": session_id,
     }
+    if confirmed_write:
+        payload["confirmedWrite"] = confirmed_write
+        st.session_state["uncertain_write"] = {"tool_name": confirmed_write["tool_name"], "arguments": confirmed_write["arguments"], "preview": confirmed_write.get("preview", {})}
+    elif st.session_state.get("uncertain_write"):
+        payload["recoveryWrite"] = st.session_state["uncertain_write"]
+        name = payload["recoveryWrite"]["arguments"].get("collateral_name", "")
+        payload["prompt"] = f"Read-only recovery: use list_collaterals with collateral_name={name!r}. Report matching IDs and values. Do not perform any write. The previous save outcome was unknown."
+    st.session_state.pop("pending_write", None)
 
     try:
-        client = _boto_session().client("bedrock-agentcore")
+        client = _boto_session().client("bedrock-agentcore", config=Config(connect_timeout=10, read_timeout=180, retries={"total_max_attempts": 1}))
         started = perf_counter()
         counts = {"thinking": 0, "chunk": 0, "done": 0}
         completed = False
@@ -193,6 +202,17 @@ def collect_agent_response(prompt: str, session_id: str, on_event=None) -> tuple
                     on_event(kind, counts)
             if kind == "chunk":
                 chunks.append(event.get("content", ""))
+            elif kind == "write_preview":
+                chunks.clear()  # discard model narration/partial tool XML before the authoritative preview
+                st.session_state["pending_write"] = event["pending"]
+            elif kind == "write_result":
+                st.session_state["last_write_result"] = event["result"]
+                if event["result"].get("outcome_unknown"):
+                    st.session_state["uncertain_write"] = event["attempted"]
+                else:
+                    st.session_state.pop("uncertain_write", None)
+            elif kind == "recovery_checked":
+                st.session_state.pop("uncertain_write", None)
             elif kind == "history":
                 pass  # no longer used -- text-based history replaces this
             elif kind == "error":
@@ -234,6 +254,8 @@ with st.sidebar:
         st.session_state.session_id = f"{TEAM_PREFIX}-{uuid.uuid4()}"
     if "messages" not in st.session_state:
         st.session_state.messages = []
+        st.session_state.pop("pending_write", None)
+        st.session_state.pop("uncertain_write", None)
 
     arn = get_agent_arn()
     if arn:
@@ -257,6 +279,8 @@ with st.sidebar:
     if st.button("New Conversation", width="stretch"):
         st.session_state.session_id = f"{TEAM_PREFIX}-{uuid.uuid4()}"
         st.session_state.messages = []
+        st.session_state.pop("pending_write", None)
+        st.session_state.pop("uncertain_write", None)
         get_agent_arn.clear()
         st.session_state.pop("arn_error", None)
         st.rerun()
@@ -331,13 +355,17 @@ for msg in st.session_state.messages:
 
 # -- Chat input ---------------------------------------------------------------
 confirmation_reply = ""
+confirmed_write = None
 messages = st.session_state.messages
-if messages and messages[-1]["role"] == "assistant" and _TOKEN_LINE_RE.search(messages[-1]["content"]):
+pending_write = st.session_state.get("pending_write")
+if pending_write or (messages and messages[-1]["role"] == "assistant" and _TOKEN_LINE_RE.search(messages[-1]["content"])):
     st.info("Review the preview above. Confirm to save, or cancel to discard the pending action.")
     confirm_column, cancel_column = st.columns(2)
     if confirm_column.button("Confirm reviewed change", type="primary", width="stretch"):
         confirmation_reply = "Yes, confirm the exact change in the latest preview."
+        confirmed_write = pending_write
     if cancel_column.button("Cancel pending change", width="stretch"):
+        st.session_state.pop("pending_write", None)
         for message in messages:
             if message["role"] == "assistant":
                 message["content"] = _hide_token_line(message["content"])
@@ -346,6 +374,15 @@ if messages and messages[-1]["role"] == "assistant" and _TOKEN_LINE_RE.search(me
 
 prefill = st.session_state.pop("prefill", "")
 prompt = st.chat_input("Ask about collateral types, records, subtypes...") or confirmation_reply or prefill
+uncertain = st.session_state.get("uncertain_write")
+if uncertain:
+    st.warning("A previous write has an unknown outcome. Check the saved data before requesting another create.")
+    if st.button("Check whether the record was saved") or (prompt and prompt.strip().lower().strip(".! ") in {"yes", "confirm", "proceed", "try again"}):
+        name = uncertain["arguments"].get("collateral_name", "")
+        prompt = f"Read-only recovery: search collateral records named {name!r}. Report matching IDs and values. Do not create, update or delete anything. The previous write outcome was unknown."
+        confirmed_write = None
+if pending_write and prompt and prompt.strip().lower().strip(".! ") in {"yes", "confirm", "proceed", "yes proceed", "yes, go ahead"}:
+    confirmed_write = pending_write
 
 if prompt:
     now = datetime.now().strftime("%H:%M:%S")
@@ -364,7 +401,7 @@ if prompt:
                 stream_status.caption(f"Runtime stream: thinking {counts['thinking']} | chunks {counts['chunk']} | done {counts['done']}")
                 last_update[0] = now_tick
         with st.spinner("Working on it..."):
-            answer, error = collect_agent_response(prompt, st.session_state.session_id, on_event=show_stream_event)
+            answer, error = collect_agent_response(prompt, st.session_state.session_id, on_event=show_stream_event, confirmed_write=confirmed_write)
 
         if error:
             st.error(f"Error: {error}")

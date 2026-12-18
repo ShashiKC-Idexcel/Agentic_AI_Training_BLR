@@ -20,7 +20,7 @@ import httpx
 from mcp_instance import mcp
 
 logger = logging.getLogger(__name__)
-TIMEOUT = 15
+TIMEOUT = 30  # Matches the production collateral HTTP client; no automatic mutation retries.
 TIMEOUT_SECONDS = TIMEOUT  # alias used by services/
 
 # Ready-made error dicts the service layer re-uses across tools

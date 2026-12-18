@@ -46,7 +46,7 @@ import httpx
 from mcp_instance import mcp
 from tools.read_tools import (
     NO_TOKEN_ERROR, NOT_CONFIGURED_ERROR, TIMEOUT,
-    _auth_headers, _bare, _base_url, _friendly_error,
+    _auth_headers, _bare, _base_url, _friendly_error, _get,
 )
 
 logger = logging.getLogger(__name__)
@@ -85,6 +85,7 @@ def confirmation_gate(kind: str, args: dict, token: str, preview: dict, action_t
         "requiresConfirmation": True,
         "preview": preview,
         "confirmationToken": confirmation_token(kind, args),
+        "confirmation_reason": "arguments_changed_or_token_missing" if token else "preview_required",
         "instructions": (
             f"Nothing has been saved yet. Show the user these details, "
             f"ask them to confirm they want to {action_text}, and END YOUR TURN. "
@@ -110,10 +111,12 @@ def _post(path: str, body: dict, token: str) -> dict:
     try:
         resp = httpx.post(url, json=body, headers=_auth_headers(bare), timeout=TIMEOUT)
     except httpx.TimeoutException:
-        return {"error": "LOS did not respond in time. The change may or may not have been saved -- check before retrying."}
+        return {"error": "LOS did not respond in time. The change may or may not have been saved -- read before retrying.", "outcome_unknown": True, "retry_allowed": False}
     except httpx.ConnectError:
         return {"error": "Cannot reach the LOS API -- check VPN or network connection."}
     logger.info("POST %s -> %s", path, resp.status_code)
+    if resp.status_code >= 500:
+        return {"error": "LOS returned a server error. The save outcome is unknown; do not claim nothing was written or repeat the write. Search/read the record first.", "http_status": resp.status_code, "outcome_unknown": True, "retry_allowed": False}
     if resp.status_code not in (200, 201):
         return _friendly_error(resp.status_code, body.get("mainTypeName") or body.get("collateralName") or "")
     return resp.json() if resp.text else {"success": True}
@@ -128,10 +131,12 @@ def _put(path: str, body: dict, token: str) -> dict:
     try:
         resp = httpx.put(url, json=body, headers=_auth_headers(bare), timeout=TIMEOUT)
     except httpx.TimeoutException:
-        return {"error": "LOS did not respond in time. The change may or may not have been saved -- check before retrying."}
+        return {"error": "LOS did not respond in time. The change may or may not have been saved -- read before retrying.", "outcome_unknown": True, "retry_allowed": False}
     except httpx.ConnectError:
         return {"error": "Cannot reach the LOS API -- check VPN or network connection."}
     logger.info("PUT %s -> %s", path, resp.status_code)
+    if resp.status_code >= 500:
+        return {"error": "LOS returned a server error. Read before retrying; the save outcome is unknown.", "http_status": resp.status_code, "outcome_unknown": True, "retry_allowed": False}
     if resp.status_code in (200, 201, 204):
         return resp.json() if resp.text else {"success": True}
     return _friendly_error(resp.status_code, body.get("collateralId") or "")
@@ -557,7 +562,7 @@ def create_collateral(
         "collateral_name": name,
         "sub_type_id": sub_type_id,
         "owner_entity_id": owner_entity_id,
-        "owner_percent": owner_percent,
+        "owner_percent": float(owner_percent if owner_percent is not None else 100),
         "collateral_value": collateral_value,
         "valuation_source_id": valuation_source_id,
         "ownership_type_id": ownership_type_id,
@@ -584,10 +589,23 @@ def create_collateral(
     if gate:
         return gate
 
+    subtype = _get(f"/collateral/subType/{sub_type_id}", auth_token, "collateral subtype")
+    if isinstance(subtype, dict) and "error" in subtype:
+        return subtype
+    if not isinstance(subtype, dict) or not subtype.get("mainTypeCode"):
+        return {"error": "Could not resolve the subtype's main type code. No create request was sent."}
     payload: dict = {
         "collateralName": name,
         "subTypeId": sub_type_id,
-        "confirmed": True,
+        "mainTypeCode": subtype["mainTypeCode"],
+        "collateralValue": collateral_value,
+        "valuationSource": valuation_source_id,
+        "valuationDate": valuation_date,
+        "description": description,
+        "collateralCode": None,
+        "address": {key: None for key in ("address1", "address2", "city", "state", "zipcode", "country", "county", "msa", "coordinates")},
+        "rManager": None,
+        "numberOfCopies": "",
     }
     if collateral_value is not None:
         payload["collateralValue"] = collateral_value
@@ -610,7 +628,11 @@ def create_collateral(
     if "error" in result:
         return result
 
+    if isinstance(result, list):
+        result = result[0] if result else {}
     coll_id = result.get("collateralId") or result.get("collateralUniqueId") or result.get("unique_id")
+    if not coll_id:
+        return {"error": "LOS returned no new collateral ID. Check by name before retrying; the outcome is unknown.", "outcome_unknown": True, "retry_allowed": False}
     realm = result.get("realm", "")
 
     return {

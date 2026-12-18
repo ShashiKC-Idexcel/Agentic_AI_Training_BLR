@@ -12,7 +12,7 @@ The chat UI invokes the deployed POC agent. The model selects typed MCP tools; t
 | Collateral subtypes | List under a parent type | Policy parameters + default sections | Name, policy fields, description/status for custom subtypes | Custom subtype; LOS rejects dependencies |
 | Collateral records | Name search and snapshot by record ID | Requires existing subtype and owner | GET current -> merge changed fields -> PUT full record | Preview and LOS dependency validation |
 
-There are **15 tools: 6 read and 9 write**. These describe implemented capabilities, not universal permissions. The current LOS token returned HTTP 403 for confirmed type creation; full live taxonomy CRUD therefore remains blocked until an authorized credential is available. All six read tools passed live checks, the record-update UI flow passed live, and 87 local tests pass. System/base taxonomy cannot be changed through the new taxonomy tools. There is no automatic dependency deletion. Parent/subtype reassignment on existing items, pledging, BBC, entity/loan search and arbitrary record filters are outside this capstone's tool scope.
+There are **15 tools: 6 read and 9 write**. These describe implemented capabilities, not universal permissions. The current LOS token returned HTTP 403 for confirmed type creation; full live taxonomy CRUD therefore remains blocked until an authorized credential is available. All six read tools passed live checks, the record-update UI flow passed live, and 95 local tests pass. System/base taxonomy cannot be changed through the new taxonomy tools. There is no automatic dependency deletion. Parent/subtype reassignment on existing items, pledging, BBC, entity/loan search and arbitrary record filters are outside this capstone's tool scope.
 
 Listing types defaults to 50 rows, with a name filter, returned count, total matching count and next offset. A page is never a complete tenant inventory unless metadata says it is complete. Record search returns up to 50 and does not know the tenant total. One catalog helper is explicitly labeled a static reference snapshot; the lien catalog tool reads LOS. No tool metadata can guarantee the model never hallucinates.
 
@@ -110,3 +110,7 @@ Confirmation tokens bind arguments; they are deterministic and do not independen
 ## Evidence and reference comparison
 
 See [use cases and validation](docs/USE_CASES.md), [operations](docs/OPERATIONS.md), [architecture](docs/architecture.svg), [demo/Q&A](docs/DEMO_GUIDE.md), and [original five eval presets](docs/evals.md). Live-tested scenarios and mocked tests are distinguished in the use-case matrix. The production reference includes broader pledge/BBC/entity workflows which were deliberately not copied into this capstone.
+
+Confirmation is now carried as structured pending tool data, rather than an LLM-reconstructed token from chat text. After a server error, the app checks the prior outcome read-only instead of offering a blind retry. Confirmation tokens do not expire.
+
+The 2026-12-18 follow-up verified a real UI record create and independent read-back. Deletion of the isolated QA item returned LOS 403 and requires authorized cleanup. LOS calls use the reference 30-second timeout; client invocation retries are disabled so a transport failure cannot silently replay a mutation.
