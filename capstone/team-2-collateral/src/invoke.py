@@ -1,0 +1,144 @@
+"""Call your deployed capstone agent and print the streamed events.
+
+    python capstone/starter/invoke.py "Show me relationship R-123"
+    python capstone/starter/invoke.py --session <same-id> "yes, create it"     # continue a conversation
+
+Reads TEAM_PREFIX from config.env, TENANT_TOKEN from your .env and AWS_REGION from bootcamp.env.
+"""
+
+import argparse
+import json
+import os
+import re
+import sys
+import uuid
+from pathlib import Path
+
+import boto3
+from dotenv import load_dotenv
+
+# Force stdout to UTF-8 so Unicode agent responses don't crash on Windows cp1252 pipes.
+# check_day.py reads subprocess output via text=True (defaults to cp1252 on Windows).
+# Reconfigure to UTF-8 with replacement so the output is always decodable.
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
+
+def _safe(text: str) -> str:
+    """Return ASCII-safe version of text; non-ASCII chars replaced with '?'."""
+    return text.encode("ascii", errors="replace").decode("ascii")
+
+
+def _strip_tool_xml(text: str) -> str:
+    """Remove Strands SDK tool-call XML blocks that leak into chunk content.
+
+    Strands SDK streams tool invocations as raw XML inside chunk events:
+      <function_calls><invoke name="...">...</invoke></function_calls>
+      <function_response>...</function_calls>   <- NOTE: Strands uses wrong closing tag
+
+    These are internal plumbing -- never shown to end users.
+    """
+    # Complete <function_calls> blocks (tool invocation)
+    text = re.sub(r"<function_calls>.*?</function_calls>", "", text, flags=re.DOTALL)
+
+    # <function_response> blocks -- Strands SDK closes these with </function_calls>
+    text = re.sub(
+        r"<function_response>.*?</(?:function_response|function_calls)>",
+        "", text, flags=re.DOTALL
+    )
+
+    # Stray invoke/parameter tags
+    text = re.sub(r"<invoke[^>]*>.*?</invoke>", "", text, flags=re.DOTALL)
+    text = re.sub(r"<parameter[^>]*>.*?</parameter>", "", text, flags=re.DOTALL)
+
+    # Legacy tool tags
+    text = re.sub(r"<tool_call>.*?</tool_call>", "", text, flags=re.DOTALL)
+    text = re.sub(r"<tool_response>.*?</tool_response>", "", text, flags=re.DOTALL)
+
+    # Orphaned closing tags
+    text = re.sub(
+        r"</(?:function_calls|function_response|invoke|tool_call|tool_response)>",
+        "", text
+    )
+
+    # Incomplete open blocks (malformed -- genuinely unclosed in full response)
+    for tag in ("function_calls", "function_response", "invoke", "tool_call"):
+        open_tag = f"<{tag}"
+        close_tag = f"</{tag}"
+        if open_tag in text and close_tag not in text and "</function_calls>" not in text:
+            text = re.sub(rf"<{tag}[^>]*>.*", "", text, flags=re.DOTALL)
+
+    # Collapse extra blank lines
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip()
+
+HERE = Path(__file__).resolve().parent
+load_dotenv(HERE / "config.env")
+BOOTCAMP = next(p for p in HERE.parents if (p / "setup" / "check_setup.py").exists())  # the cync-agent-bootcamp folder
+load_dotenv(BOOTCAMP / ".env")            # your TENANT_TOKEN
+load_dotenv(BOOTCAMP / "bootcamp.env")    # shared settings (AWS_REGION, ...)
+
+
+def agent_runtime_arn(cfn, stack: str) -> str:
+    outputs = cfn.describe_stacks(StackName=stack)["Stacks"][0]["Outputs"]
+    return next(o["OutputValue"] for o in outputs if o["OutputKey"] == "AgentRuntimeArn")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("prompt")
+    parser.add_argument("--session", help="reuse a session id to continue a conversation (e.g. to confirm a write)")
+    parser.add_argument("--verbose", action="store_true", help="show thinking events (agent reasoning)")
+    args = parser.parse_args()
+
+    region = os.environ["AWS_REGION"]
+    stack = f"{os.environ['TEAM_PREFIX']}-capstone"
+    token = os.environ.get("TENANT_TOKEN", "")
+    if not token:
+        raise SystemExit("TENANT_TOKEN is not set (repo .env) - tools will have no user token.")
+
+    session_id = args.session or f"{os.environ['TEAM_PREFIX']}-{uuid.uuid4()}"   # must be 33+ chars
+    arn = agent_runtime_arn(boto3.client("cloudformation", region_name=region), stack)
+    client = boto3.client("bedrock-agentcore", region_name=region)
+
+    payload = {"prompt": args.prompt, "authToken": token, "sessionId": session_id}
+    response = client.invoke_agent_runtime(
+        agentRuntimeArn=arn,
+        runtimeSessionId=session_id,
+        qualifier="DEFAULT",
+        payload=json.dumps(payload).encode(),
+    )
+    print(f"session: {session_id}\n")
+    chunks: list[str] = []
+    for line in response["response"].iter_lines():
+        text = line.decode("utf-8").strip()
+        if not text:
+            continue
+        text = text.removeprefix("data:").strip()
+        if not text:
+            continue
+        try:
+            event = json.loads(text)
+        except json.JSONDecodeError:
+            # Skip raw SSE metadata lines (e.g. "event: message") — not user-facing content
+            continue
+        kind = event.get("type") if isinstance(event, dict) else None
+        if kind == "chunk":
+            chunks.append(event.get("content", ""))
+        elif kind == "thinking" and args.verbose:
+            # Thinking = Claude's internal reasoning (includes tool call narration).
+            # Hidden by default; pass --verbose to see it.
+            print(f"[thinking] {_safe(event.get('content', ''))}")
+        elif kind == "error":
+            print(f"\n[error] {_safe(event.get('content', ''))}")
+        elif kind == "done":
+            # Print the full cleaned response only after all chunks are collected.
+            # This strips <function_calls> / <function_response> XML that Strands
+            # streams inline with the text content.
+            answer = _strip_tool_xml("".join(chunks))
+            print(_safe(answer))
+            print("\n[done]")
+
+
+if __name__ == "__main__":
+    main()
