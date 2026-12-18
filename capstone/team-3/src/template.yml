@@ -1,0 +1,170 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  Bootcamp capstone - one team's agent + MCP server on AgentCore Runtime in Idexcel_Customers.
+  Runs from zipped packages in S3; creates no IAM roles. Deploy with build_and_deploy.sh.
+
+# Shape (same as cync-los-ai-agents-service/poc/template-runtime.yml):
+#
+#   invoke.py -> Agent Runtime -> Gateway (SigV4) -> MCP Runtime -> LOS REST API
+#                     |
+#                     +-> AgentCore Memory (conversation of each session)
+#                     +-> assumes CROSS_ACCOUNT_ROLE -> Sonnet 4.6 in Los_Poc_Bedrock
+#
+# - The Runtimes run whatever zip sits at the S3 key. build_and_deploy.sh versions the key on every
+#   build; reusing a key deploys "successfully" and changes nothing.
+# - No IAM roles are created: the account is at its role limit. RuntimeRoleArn is the shared role
+#   shared in the bootcamp channel.
+# - Each team gets its own gateway with AuthorizerType NONE: the only caller is the team's agent
+#   runtime, signing with SigV4. The tenant token travels in the invocation payload; AuthTokenHook
+#   injects it into every tool call's arguments.
+
+Parameters:
+  TeamPrefix:
+    Type: String
+    AllowedPattern: '^[a-z][a-z0-9-]{1,20}$'
+    Description: Team prefix, e.g. team-a. Used in the gateway name.
+  RuntimePrefix:
+    Type: String
+    AllowedPattern: '^[a-z][a-z0-9_]{1,20}$'
+    Description: Same prefix with "_" instead of "-" (runtime names do not allow hyphens). Set by the build script.
+  RuntimeRoleArn:
+    Type: String
+    Description: Shared, existing execution role (value shared in the bootcamp channel). Must be allowed to assume CrossAccountRoleArn.
+  CrossAccountRoleArn:
+    Type: String
+    Description: Role in Los_Poc_Bedrock that the agent assumes to call the model (value shared in the bootcamp channel).
+  ModelId:
+    Type: String
+    Default: us.anthropic.claude-sonnet-4-6
+  GuardrailId:
+    Type: String
+    Default: wikiohcy36my
+    Description: Bedrock guardrail in Los_Poc_Bedrock. Required - the model account only allows model calls through it.
+  GuardrailVersion:
+    Type: String
+    Default: '16'
+  ArtifactBucket:
+    Type: String
+    Description: Bucket holding the zipped packages (value shared in the bootcamp channel).
+  AgentPackageKey:
+    Type: String
+    Description: Versioned S3 key of agent_package.zip (set by the build script).
+  McpPackageKey:
+    Type: String
+    Description: Versioned S3 key of mcp_package.zip (set by the build script).
+  LosApiBaseUrl:
+    Type: String
+    Description: LOS API base URL reachable from this account (value shared in the bootcamp channel).
+  EnableReasoning:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+    Description: Adaptive thinking (ENABLE_REASONING_STREAM in los_agents_common).
+
+Resources:
+  McpRuntime:
+    Type: AWS::BedrockAgentCore::Runtime
+    Properties:
+      AgentRuntimeName: !Sub "${RuntimePrefix}_capstone_mcp"
+      Description: !Sub "Bootcamp src MCP server - ${TeamPrefix}"
+      RoleArn: !Ref RuntimeRoleArn
+      ProtocolConfiguration: MCP
+      NetworkConfiguration:
+        NetworkMode: PUBLIC
+      LifecycleConfiguration: {}
+      AgentRuntimeArtifact:
+        CodeConfiguration:
+          Runtime: PYTHON_3_13
+          EntryPoint:
+            - server.py
+          Code:
+            S3:
+              Bucket: !Ref ArtifactBucket
+              Prefix: !Ref McpPackageKey
+      EnvironmentVariables:
+        LOG_LEVEL: INFO
+        LOS_API_BASE_URL: !Ref LosApiBaseUrl
+
+  McpGateway:
+    Type: AWS::BedrockAgentCore::Gateway
+    Properties:
+      Name: !Sub "${TeamPrefix}-src-gw"
+      ProtocolType: MCP
+      ProtocolConfiguration:
+        Mcp:
+          SessionConfiguration:
+            SessionTimeoutInSeconds: 900
+      AuthorizerType: NONE
+      RoleArn: !Ref RuntimeRoleArn
+
+  McpGatewayTarget:
+    Type: AWS::BedrockAgentCore::GatewayTarget
+    Properties:
+      GatewayIdentifier: !Ref McpGateway
+      Name: !Sub "${TeamPrefix}-src-target"
+      # MCP server targets need an IAM credential provider (a Lambda target must NOT have one).
+      CredentialProviderConfigurations:
+        - CredentialProviderType: GATEWAY_IAM_ROLE
+          CredentialProvider:
+            IamCredentialProvider:
+              Service: bedrock-agentcore
+              Region: !Ref AWS::Region
+      TargetConfiguration:
+        Mcp:
+          McpServer:
+            Endpoint: !Sub
+              - "https://bedrock-agentcore.${AWS::Region}.amazonaws.com/runtimes/arn%3Aaws%3Abedrock-agentcore%3A${AWS::Region}%3A${AWS::AccountId}%3Aruntime%2F${RuntimeId}/invocations?qualifier=DEFAULT"
+              - RuntimeId: !GetAtt McpRuntime.AgentRuntimeId
+            # DYNAMIC so a redeployed MCP server's tool list is not served stale from a cache.
+            ListingMode: DYNAMIC
+
+  # The conversation of each session, as in the real LOS agents. Only short-term memory, so no execution role
+  # (that is for long-term strategies). The runtime role already allows bedrock-agentcore:* on memories.
+  AgentMemory:
+    Type: AWS::BedrockAgentCore::Memory
+    Properties:
+      Name: !Sub "${RuntimePrefix}_capstone_memory"
+      Description: !Sub "Bootcamp src conversations - ${TeamPrefix}"
+      EventExpiryDuration: 7   # days; conversations hold borrower data, so don't keep them longer than needed
+
+  AgentRuntime:
+    Type: AWS::BedrockAgentCore::Runtime
+    # The agent loads its tools through this target, so create the target first.
+    DependsOn: McpGatewayTarget
+    Properties:
+      AgentRuntimeName: !Sub "${RuntimePrefix}_capstone_agent"
+      Description: !Sub "Bootcamp src agent - ${TeamPrefix}"
+      RoleArn: !Ref RuntimeRoleArn
+      NetworkConfiguration:
+        NetworkMode: PUBLIC
+      LifecycleConfiguration: {}
+      AgentRuntimeArtifact:
+        CodeConfiguration:
+          Runtime: PYTHON_3_13
+          EntryPoint:
+            - main.py
+          Code:
+            S3:
+              Bucket: !Ref ArtifactBucket
+              Prefix: !Ref AgentPackageKey
+      EnvironmentVariables:
+        LOG_LEVEL: INFO
+        SERVICE_NAME: !Sub "${TeamPrefix}-src-agent"
+        AGENTCORE_GATEWAY_URL: !GetAtt McpGateway.GatewayUrl
+        AGENTCORE_MEMORY_ID: !GetAtt AgentMemory.MemoryId   # read by los_agents_common agentcore_memory_session
+        CROSS_ACCOUNT_ROLE: !Ref CrossAccountRoleArn
+        MODEL_ID: !Ref ModelId
+        GUARDRAIL_ID: !Ref GuardrailId              # read by los_agents_common create_agent
+        GUARDRAIL_VERSION: !Ref GuardrailVersion
+        ENABLE_REASONING_STREAM: !Ref EnableReasoning
+
+Outputs:
+  AgentRuntimeArn:
+    Description: Invoke THIS (invoke.py) to talk to your agent.
+    Value: !GetAtt AgentRuntime.AgentRuntimeArn
+  McpRuntimeArn:
+    Description: Your MCP server runtime (reached through the gateway).
+    Value: !GetAtt McpRuntime.AgentRuntimeArn
+  GatewayUrl:
+    Description: Your team's gateway.
+    Value: !GetAtt McpGateway.GatewayUrl
