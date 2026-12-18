@@ -1,0 +1,6 @@
+# Everything main.py imports must be here - AgentCore Runtime has no Lambda layers.
+# los_agents_common is NOT on PyPI; build_and_deploy.sh installs it from SERVICE_REPO.
+bedrock-agentcore==1.30.0   # pinned to the version tested locally
+strands-agents==1.69.0      # 1.70.0 added a 5m cache point before the 1h system one -> ValidationException
+# initialize_tools() reaches the gateway with SigV4 through this client
+mcp-proxy-for-aws==1.8.0   # same pin as the service repo; 2.x dropped sse_read_timeout, which initialize_tools() passes
