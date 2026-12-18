@@ -1,0 +1,8 @@
+# Local settings and secrets - never commit
+.env
+
+# Build output and local environments
+.build/
+.venv/
+__pycache__/
+.pytest_cache/
