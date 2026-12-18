@@ -3,7 +3,7 @@
     .venv/bin/chainlit run app.py --port 8001
 
 Log in with CHAT_USERNAME / CHAT_PASSWORD from the .env next to this file. Chats are saved in chats.db, also here.
-Everyone who logs in acts with the TENANT_TOKEN in the bootcamp .env, so run it only on your own machine.
+Everyone who logs in acts with the TENANT_TOKEN in the .env here, or else in the bootcamp .env, so run it only on your own machine.
 """
 
 import asyncio
@@ -72,7 +72,9 @@ async def ask(message: cl.Message):
     # One AgentCore session per saved chat, so the agent still remembers it when the chat is reopened (for 7 days).
     session = f"{TEAM}-ui-{cl.context.session.thread_id}"
     # Read for every message: LOS tokens expire often, and this way a new one in .env works without a restart.
-    token = dotenv_values(BOOTCAMP / ".env").get("TENANT_TOKEN") or ""
+    # This folder's .env first, then the bootcamp .env that invoke.py uses.
+    token = next((t for f in (Path(__file__).with_name(".env"), BOOTCAMP / ".env")
+                  if (t := dotenv_values(f).get("TENANT_TOKEN"))), "")
     answer = cl.Message(content="")
     try:
         async with cl.Step(name="Thinking") as thinking:

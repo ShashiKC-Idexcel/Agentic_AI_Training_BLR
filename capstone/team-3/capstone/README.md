@@ -15,7 +15,7 @@ invoke.py ──► Agent Runtime ──SigV4──► your Gateway ──► MC
 |---|---|---|
 | `template.yml` | MCP Runtime + Gateway + Gateway target + Agent Runtime. No IAM roles (account limit) | Rarely |
 | `build_and_deploy.sh` | ARM64 build of two zips, versioned S3 keys, `sam deploy`, prints outputs | No |
-| `config.env.example` | Your team's `TEAM_PREFIX` (shared settings come from `bootcamp.env`) | Copy to `config.env` |
+| `config.env.example` | Your team's `TEAM_PREFIX` (shared settings come from `../../bootcamp.env`) | Copy to `config.env` |
 | `agent/main.py` | Runtime entrypoint on `los_agents_common` (cross-account model, gateway tools, `AuthTokenHook`, streaming) | Rarely |
 | `agent/prompts/system_prompt.txt` | Your agent's rules, including the write-confirmation rules | **Yes** |
 | `mcp/mcp_instance.py` | FastMCP instance + server instructions | **Yes** (instructions) |
@@ -65,7 +65,7 @@ also binds the token to the user and the conversation turn - read it and explain
 | CloudFormation `NotStabilized` | Package built for the wrong architecture - always use the script |
 | Deploy "succeeds" but behaviour unchanged | You deployed without rebuilding - run the script, not `sam deploy` |
 | Agent says it has no tools | MCP server failed to start or the target didn't register; check the MCP runtime logs |
-| Tool says "no user token" | `TENANT_TOKEN` missing in `.env`, or the tool doesn't declare `auth_token` |
+| Tool says "no user token" | `TENANT_TOKEN` missing in `../../.env`, or the tool doesn't declare `auth_token` |
 | `AccessDenied` on the model | `RUNTIME_ROLE_ARN` can't assume `CROSS_ACCOUNT_ROLE` - ask the trainer to check the role trust |
 
 Clean up after the demo: `aws cloudformation delete-stack --stack-name <TEAM_PREFIX>-capstone`.
