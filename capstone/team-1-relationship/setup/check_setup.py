@@ -1,6 +1,7 @@
 """Check that this laptop can reach the POC account and the cross-account model.
 
-Run from the repo root:  python setup/check_setup.py
+Run from the team folder:  python setup/check_setup.py
+Every setting comes from the one .env file in the team folder (copy .env.example).
 """
 
 import os
@@ -31,7 +32,7 @@ def check_python() -> None:
         except ImportError:
             missing.append(mod)
     if missing:
-        fail(f"missing packages: {', '.join(missing)}", "pip install -r setup/requirements.txt (inside .venv)")
+        fail(f"missing packages: {', '.join(missing)}", "pip install -r requirements.txt (inside .venv)")
     ok(f"Python {sys.version.split()[0]} and packages")
 
 
@@ -41,15 +42,12 @@ def check_env() -> None:
     root = Path(__file__).resolve().parent.parent
     env_file = root / ".env"
     if not env_file.exists():
-        fail(".env not found", "cp setup/env.example .env and fill in PARTICIPANT and TEAM_PREFIX")
-    if not (root / "bootcamp.env").exists():
-        fail("bootcamp.env not found", "it comes with the repo - pull the latest version")
-    load_dotenv(env_file)                  # your own values
-    load_dotenv(root / "bootcamp.env")     # shared settings (role, model, guardrail, region)
+        fail(".env not found", "cp .env.example .env and fill it in")
+    load_dotenv(env_file)                  # every setting: yours and the shared ones
     missing = [k for k in REQUIRED_ENV if not os.environ.get(k)]
     if missing:
-        fail(f"settings missing: {', '.join(missing)}", "PARTICIPANT / TEAM_PREFIX go in your .env; the rest is in bootcamp.env (ask the trainer)")
-    ok("settings present (.env + bootcamp.env)")
+        fail(f"settings missing: {', '.join(missing)}", "add them to .env (see .env.example; shared values come from the trainer)")
+    ok("settings present (.env)")
 
 
 def check_identity():
@@ -93,7 +91,7 @@ def check_model(model_session) -> None:
             guardrailConfig={"guardrailIdentifier": os.environ["GUARDRAIL_ID"], "guardrailVersion": os.environ["GUARDRAIL_VERSION"]},
         )
     except Exception as exc:  # noqa: BLE001
-        fail(f"Bedrock call: {exc}", "MODEL_ID, AWS_REGION, GUARDRAIL_ID, GUARDRAIL_VERSION come from bootcamp.env - tell the trainer")
+        fail(f"Bedrock call: {exc}", "check MODEL_ID, AWS_REGION, GUARDRAIL_ID, GUARDRAIL_VERSION in .env - or tell the trainer")
     text = resp["output"]["message"]["content"][0]["text"].strip()
     ok(f"Bedrock answered: {text!r}")
 

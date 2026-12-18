@@ -13,34 +13,20 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BUILD="${HERE}/.build"
 SRC="${HERE}/src"   # agent/ and mcp/ live in src/
 
-# Team values (TEAM_PREFIX, optional SERVICE_REPO / ENABLE_REASONING): config.env if you have one,
-# otherwise the .env copied from .env.example.
-if [[ -f "${HERE}/config.env" ]]; then TEAM_ENV="${HERE}/config.env"
-elif [[ -f "${HERE}/.env" ]]; then TEAM_ENV="${HERE}/.env"
-else echo "No config.env or .env in ${HERE}: cp .env.example .env and fill it in" >&2; exit 1; fi
-set -a; source <(sed 's/\r$//' "${TEAM_ENV}"); set +a   # sed: tolerate Windows line endings
-
-# Shared settings (role, model, guardrail, bucket, LOS URL) come from bootcamp.env (from the trainer),
-# in this folder or above it; a value already set in config.env / .env wins.
-BOOT_ENV=""; d="${HERE}"
-while [[ "${d}" != "/" ]]; do [[ -f "${d}/bootcamp.env" ]] && { BOOT_ENV="${d}/bootcamp.env"; break; }; d="$(dirname "${d}")"; done
-[[ -n "${BOOT_ENV}" ]] || { echo "bootcamp.env not found in or above ${HERE} - get it from the trainer" >&2; exit 1; }
-while IFS='=' read -r key value; do
-  value="${value%$'\r'}"
-  [[ "${key}" =~ ^[A-Z_][A-Z0-9_]*$ ]] || continue
-  [[ -n "${!key:-}" ]] || export "${key}=${value}"
-done < "${BOOT_ENV}"
+# Every setting (team values, AWS, model, bucket, LOS URL) lives in ONE file: .env in this folder.
+[[ -f "${HERE}/.env" ]] || { echo "No .env in ${HERE}: cp .env.example .env and fill it in" >&2; exit 1; }
+set -a; source <(sed 's/\r$//' "${HERE}/.env"); set +a   # sed: tolerate Windows line endings
 ARTIFACT_BUCKET="${ARTIFACT_BUCKET:-}"; ARTIFACT_BUCKET="${ARTIFACT_BUCKET#s3://}"   # a bucket NAME, not a URL
 
 # los_agents_common comes from cync-los-ai-agents-service, cloned next to Agentic_AI_Training_BLR by default.
-# Set SERVICE_REPO in config.env / .env to override.
+# Set SERVICE_REPO in .env to override.
 if [[ -z "${SERVICE_REPO:-}" ]]; then
   GIT_ROOT="$(git -C "${HERE}" rev-parse --show-toplevel 2>/dev/null || true)"
   if [[ -d "${GIT_ROOT}/shared/python/los_agents_common" ]]; then SERVICE_REPO="${GIT_ROOT}"
   else SERVICE_REPO="$(cd "${GIT_ROOT}/.." 2>/dev/null && pwd)/cync-los-ai-agents-service"; fi
 fi
 for v in TEAM_PREFIX AWS_REGION SERVICE_REPO; do
-  [[ -n "${!v:-}" ]] || { echo "${v} is empty (.env / config.env or bootcamp.env)" >&2; exit 1; }
+  [[ -n "${!v:-}" ]] || { echo "${v} is empty - set it in .env (see .env.example)" >&2; exit 1; }
 done
 COMMON="${SERVICE_REPO}/shared/python/los_agents_common"
 [[ -d "${COMMON}" ]] || { echo "los_agents_common not found at ${COMMON} - check SERVICE_REPO" >&2; exit 1; }
@@ -104,7 +90,7 @@ ls -lh "${BUILD}"/*.zip
 [[ "${1:-}" == "--build-only" ]] && { echo "==> Built (no upload)."; exit 0; }
 
 for v in ARTIFACT_BUCKET RUNTIME_ROLE_ARN CROSS_ACCOUNT_ROLE LOS_API_BASE_URL; do
-  [[ -n "${!v:-}" ]] || { echo "${v} is empty - the trainer fills it in bootcamp.env" >&2; exit 1; }
+  [[ -n "${!v:-}" ]] || { echo "${v} is empty - set it in .env (see .env.example)" >&2; exit 1; }
 done
 [[ "${CROSS_ACCOUNT_ROLE}" != *"<"* ]] || { echo "CROSS_ACCOUNT_ROLE still has the placeholder" >&2; exit 1; }
 

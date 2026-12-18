@@ -1,9 +1,11 @@
-"""Chat UI for your deployed capstone agent.
+"""Chat UI for your capstone agent - the deployed one, or one running on this laptop.
 
-    streamlit run src/ui.py --server.address localhost
+    streamlit run src/ui.py --server.address localhost                      # deployed agent
+    AGENT_LOCAL_URL=http://localhost:8080/invocations \
+        streamlit run src/ui.py --server.address localhost                  # local agent (no deploy)
 
-Run from the team folder. Same wiring as invoke.py: TEAM_PREFIX and TENANT_TOKEN from .env (or config.env),
-AWS_REGION / AWS_PROFILE from bootcamp.env. Runs locally with your AWS credentials; keep it on localhost,
+Run from the team folder. Same wiring as invoke.py: every setting comes from the team folder's .env.
+Runs locally with your AWS credentials; keep it on localhost,
 because the page uses your token and AWS session.
 """
 
@@ -12,20 +14,27 @@ import os
 import uuid
 from pathlib import Path
 from typing import Iterator
+from urllib.parse import urlparse
 
 import boto3
+import httpx
 import streamlit as st
 from dotenv import load_dotenv
 
 HERE = Path(__file__).resolve().parent
-ROOT = next(p for p in HERE.parents if (p / "setup" / "check_setup.py").exists())  # the team folder
-load_dotenv(ROOT / "config.env")
-load_dotenv(ROOT / ".env")
-load_dotenv(ROOT / "bootcamp.env")
+TEAM = next(p for p in HERE.parents if (p / "template.yml").exists())  # the team-1-relationship folder
+load_dotenv(TEAM / ".env")                # every setting lives in this one file
 
 REGION = os.environ.get("AWS_REGION", "us-east-1")
 TEAM_PREFIX = os.environ.get("TEAM_PREFIX", "")
 STACK = f"{TEAM_PREFIX}-capstone"
+
+# Local mode: set AGENT_LOCAL_URL (e.g. http://localhost:8080/invocations) to talk to an agent running on this
+# laptop (python src/agent/main.py) instead of the deployed runtime. Unset = deployed agent, as before.
+# Only localhost is accepted, because the tenant token is sent to this URL.
+LOCAL_URL = os.environ.get("AGENT_LOCAL_URL", "").strip()
+if LOCAL_URL and urlparse(LOCAL_URL).hostname not in ("localhost", "127.0.0.1"):
+    raise SystemExit(f"AGENT_LOCAL_URL must point to localhost, got {LOCAL_URL!r}")
 
 
 @st.cache_resource
@@ -44,16 +53,10 @@ def new_session_id() -> str:
     return f"{TEAM_PREFIX}-{uuid.uuid4()}"  # AgentCore requires 33+ chars
 
 
-def stream_events(arn: str, prompt: str, token: str, session_id: str) -> Iterator[dict]:
-    payload = {"prompt": prompt, "authToken": token, "sessionId": session_id}
-    response = bedrock_client().invoke_agent_runtime(
-        agentRuntimeArn=arn,
-        runtimeSessionId=session_id,
-        qualifier="DEFAULT",
-        payload=json.dumps(payload).encode(),
-    )
-    for line in response["response"].iter_lines():
-        text = line.decode("utf-8").strip().removeprefix("data:").strip()
+def _parse(lines: Iterator[str]) -> Iterator[dict]:
+    """Turn the agent's streamed lines (SSE "data: {...}") into event dicts."""
+    for line in lines:
+        text = line.strip().removeprefix("data:").strip()
         if not text:
             continue
         try:
@@ -63,6 +66,24 @@ def stream_events(arn: str, prompt: str, token: str, session_id: str) -> Iterato
             continue
         if isinstance(event, dict):
             yield event
+
+
+def stream_events(arn: str, prompt: str, token: str, session_id: str) -> Iterator[dict]:
+    payload = {"prompt": prompt, "authToken": token, "sessionId": session_id}
+    if LOCAL_URL:
+        # Same payload the runtime gets; the session header is what AgentCore would set.
+        headers = {"X-Amzn-Bedrock-AgentCore-Runtime-Session-Id": session_id}
+        with httpx.stream("POST", LOCAL_URL, json=payload, headers=headers, timeout=300) as response:
+            response.raise_for_status()
+            yield from _parse(response.iter_lines())
+        return
+    response = bedrock_client().invoke_agent_runtime(
+        agentRuntimeArn=arn,
+        runtimeSessionId=session_id,
+        qualifier="DEFAULT",
+        payload=json.dumps(payload).encode(),
+    )
+    yield from _parse(line.decode("utf-8") for line in response["response"].iter_lines())
 
 
 st.set_page_config(page_title=f"{TEAM_PREFIX} capstone agent", page_icon="🤖")
@@ -87,7 +108,10 @@ if "session_id" not in st.session_state:
 
 with st.sidebar:
     st.header("Settings")
-    st.caption(f"Stack: `{STACK}` · Region: `{REGION}`")
+    if LOCAL_URL:
+        st.caption(f"Agent: **local** `{LOCAL_URL}`")
+    else:
+        st.caption(f"Stack: `{STACK}` · Region: `{REGION}`")
     token = st.text_input(
         "Tenant token", value=os.environ.get("TENANT_TOKEN", ""), type="password",
         help="Defaults to TENANT_TOKEN from your .env. Expires within hours.",
@@ -110,11 +134,14 @@ if not TEAM_PREFIX:
     st.error("TEAM_PREFIX is not set - add it to .env in the team folder.")
     st.stop()
 
-try:
-    arn = agent_runtime_arn(STACK)
-except Exception as exc:  # noqa: BLE001 - surface to the user, not a traceback
-    st.error(f"Could not find AgentRuntimeArn for stack `{STACK}`: {exc}")
-    st.stop()
+if LOCAL_URL:
+    arn = ""  # not used in local mode
+else:
+    try:
+        arn = agent_runtime_arn(STACK)
+    except Exception as exc:  # noqa: BLE001 - surface to the user, not a traceback
+        st.error(f"Could not find AgentRuntimeArn for stack `{STACK}`: {exc}")
+        st.stop()
 
 for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):

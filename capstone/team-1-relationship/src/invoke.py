@@ -3,8 +3,8 @@
     python src/invoke.py "Show me relationship XYZ0000254C"
     python src/invoke.py --session <same-id> "yes, create it"     # continue a conversation
 
-Run from the team folder. Reads TEAM_PREFIX and TENANT_TOKEN from .env (or config.env) and AWS_REGION /
-AWS_PROFILE from bootcamp.env - all in the team folder (the one with setup/check_setup.py).
+Run from the team folder. All settings (TEAM_PREFIX, TENANT_TOKEN, AWS_REGION, AWS_PROFILE, ...) come from the one
+.env file in the team folder (copy .env.example).
 """
 
 import argparse
@@ -17,10 +17,8 @@ import boto3
 from dotenv import load_dotenv
 
 HERE = Path(__file__).resolve().parent
-ROOT = next(p for p in HERE.parents if (p / "setup" / "check_setup.py").exists())  # the team folder
-load_dotenv(ROOT / "config.env")          # optional team overrides
-load_dotenv(ROOT / ".env")                # TEAM_PREFIX, TENANT_TOKEN
-load_dotenv(ROOT / "bootcamp.env")        # shared settings (AWS_REGION, ...)
+TEAM = next(p for p in HERE.parents if (p / "template.yml").exists())  # the team-1-relationship folder
+load_dotenv(TEAM / ".env")                # every setting lives in this one file
 
 
 def agent_runtime_arn(cfn, stack: str) -> str:
@@ -38,7 +36,7 @@ def main() -> None:
     stack = f"{os.environ['TEAM_PREFIX']}-capstone"
     token = os.environ.get("TENANT_TOKEN", "")
     if not token:
-        raise SystemExit("TENANT_TOKEN is not set (repo .env) - tools will have no user token.")
+        raise SystemExit("TENANT_TOKEN is not set in .env - tools will have no user token.")
 
     session_id = args.session or f"{os.environ['TEAM_PREFIX']}-{uuid.uuid4()}"   # must be 33+ chars
     arn = agent_runtime_arn(boto3.client("cloudformation", region_name=region), stack)

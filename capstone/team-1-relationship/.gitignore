@@ -1,7 +1,5 @@
 # Local settings and secrets - never commit
 .env
-bootcamp.env
-config.env
 
 # Build output and local environments
 .build/

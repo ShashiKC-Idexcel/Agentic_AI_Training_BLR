@@ -8,7 +8,7 @@ Read with the code open. Every team member should be able to answer the "Ask" li
 |---|---|---|
 | `template.yml` | Four resources: MCP Runtime, Gateway, Gateway target, Agent Runtime. No IAM roles (the account is at its limit); `RuntimeRoleArn` is shared. All three session timeouts are 3600 s. | Why does `AgentRuntime` `DependsOn` the gateway target? (Tools load once at cold start; the target must exist first.) |
 | `build_and_deploy.sh` | Builds two zips for Linux ARM64 / Python 3.13, uploads them under a timestamped S3 key, runs `sam deploy`. | Why ARM64 flags? (Without them pip builds Windows/x86 wheels and the runtime fails to start - `NotStabilized`.) Why a timestamp in the key? (A reused key deploys "successfully" and changes nothing.) |
-| `.env` (from `.env.example`) | `TEAM_PREFIX=team-1`, `TENANT_TOKEN`, `PARTICIPANT`. Shared values (role, model, bucket, LOS URL) come from `bootcamp.env` in the same folder. Both git-ignored. | What wins, `.env` or `bootcamp.env`? (`.env` - the build only fills values that are still empty.) |
+| `.env` (from `.env.example`) | The ONE settings file: team values, AWS profile/region, model, guardrail, bucket, runtime role, LOS URL, token. Every script reads only this file. Git-ignored. | Why one file? (Three files meant duplicated values - `TEAM_PREFIX` was in two of them - and unclear precedence.) |
 | `src/agent/requirements.txt` | Pins `bedrock-agentcore==1.23.0`, `strands-agents==1.55.1`, `mcp-proxy-for-aws==1.8.0`. | Why pinned? (Unpinned, `mcp-proxy-for-aws` 2.x dropped `sse_read_timeout` and the runtime crashed on start.) |
 
 ## Agent

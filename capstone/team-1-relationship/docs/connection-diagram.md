@@ -31,7 +31,7 @@ flowchart LR
 
 | # | From -> to | Protocol | Credential | Where it is set |
 |---|---|---|---|---|
-| 1 | Client -> Agent Runtime | `bedrock-agentcore:InvokeAgentRuntime`, HTTPS | **SigV4** with your SSO session (`AWS_PROFILE=poc-agents`, permission set `CYNC-LOS-POC-Dev-PS`) | `bootcamp.env`; `src/invoke.py` / `src/ui.py` find the ARN from the stack output `AgentRuntimeArn` |
+| 1 | Client -> Agent Runtime | `bedrock-agentcore:InvokeAgentRuntime`, HTTPS | **SigV4** with your SSO session (`AWS_PROFILE=poc-agents`, permission set `CYNC-LOS-POC-Dev-PS`) | `.env`; `src/invoke.py` / `src/ui.py` find the ARN from the stack output `AgentRuntimeArn` |
 | 1 | (payload) | JSON | **Tenant JWT** as `authToken` - the data boundary (whose LOS data) | `TENANT_TOKEN` in `.env`; never in code, prompt or logs |
 | 2 | Agent Runtime -> Bedrock | Converse stream | Runtime role (`RuntimeRoleArn`) **assumes `CROSS_ACCOUNT_ROLE`** `arn:aws:iam::382773571874:role/Los-Poc-Bedrock-CrssAcc-Role`; every call goes through guardrail `wikiohcy36my` v16 | `template.yml` env `CROSS_ACCOUNT_ROLE`, `MODEL_ID`, `GUARDRAIL_*`; `los_agents_common.create_agent` |
 | 3 | Agent Runtime -> Gateway | MCP streamable HTTP | **SigV4** signed with the runtime role (`initialize_tools()` / `mcp-proxy-for-aws`). The gateway has `AuthorizerType: NONE`; its only caller is this agent | env `AGENTCORE_GATEWAY_URL` = stack output `GatewayUrl` |

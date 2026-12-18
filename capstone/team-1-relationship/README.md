@@ -76,67 +76,68 @@ Cync LOS Relationship API  (losdevapi.cyncsoftware.com/relationship)
 
 ## Setup & run
 
+`los_agents_common` is not on PyPI; it comes from `cync-los-ai-agents-service`, cloned **next to** `Agentic_AI_Training_BLR`.
+
 ### Folder layout
 
 ```
 <workspace>/
 ├── Agentic_AI_Training_BLR/
-│   └── capstone/team-1-relationship/   <- run every command below from here
-│       ├── requirements.txt            one local venv: agent, MCP server, UI, tests + los_agents_common
-│       ├── .env.example                copy to .env (never commit)
-│       ├── bootcamp.env                shared trainer settings (git-ignored, from the trainer)
-│       ├── template.yml                MCP runtime + gateway + target + agent runtime
-│       ├── build_and_deploy.sh         ARM64 build, versioned upload, sam deploy
+│   └── capstone/team-1-relationship/   <- run every command from here
+│       ├── .env                        ALL settings (git-ignored) - from .env.example
+│       ├── .env.example
+│       ├── requirements.txt  template.yml  build_and_deploy.sh
 │       ├── setup/                      check_setup.py, connect_aws.sh, make_pywin32_stub.py
-│       ├── docs/                       connection diagram, evals, file guide, demo questions
-│       └── src/
-│           ├── agent/                  AgentCore agent (main.py, prompts/)
-│           ├── mcp/                    MCP server (server.py, tools/)
-│           ├── tests/                  pytest suite
-│           ├── evals/                  eval presets + runner
-│           ├── invoke.py               CLI client for the deployed agent
-│           └── ui.py                   Streamlit demo UI
+│       ├── docs/                       diagram, evals, file guide, local testing, demo questions
+│       └── src/                        agent/, mcp/, tests/, evals/, invoke.py, ui.py
 └── cync-los-ai-agents-service/         provides shared/python/los_agents_common
 ```
 
-### 1. Install (once)
+**All settings live in one file: `.env` in this folder** (copy `.env.example`; git-ignored). Every script
+reads only that file: `build_and_deploy.sh`, `setup/check_setup.py`, `src/invoke.py`, `src/ui.py` and
+`src/evals/run_presets.py`. For the local MCP server and agent, load it into the shell with
+`set -a; source .env; set +a`.
 
-`los_agents_common` is not on PyPI; it comes from `cync-los-ai-agents-service`, cloned **next to**
-`Agentic_AI_Training_BLR`.
+### 1. Install (once)
 
 ```bash
 cd Agentic_AI_Training_BLR/capstone/team-1-relationship
-
 python3.13 -m venv .venv            # Python 3.13, same as AgentCore Runtime
-source .venv/bin/activate           # Windows Git Bash: source .venv/Scripts/activate
+source .venv/Scripts/activate       # macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt     # run it HERE: the los_agents_common path is relative to this folder
+bash setup/connect_aws.sh           # first time only: creates the poc-agents AWS profile
 ```
 
-`strands-agents`, `bedrock-agentcore`, `mcp-proxy-for-aws` and `mcp` are pinned to the versions the production
-agents use. Newer releases crash the agent at start - raise them together and test.
+`strands-agents`, `bedrock-agentcore`, `mcp-proxy-for-aws` and `mcp` are pinned to the versions the
+production agents use. Newer releases crash the agent at start - raise them together and test.
 
-### 2. Configure
+### 2. Configure (once)
 
 ```bash
-cp .env.example .env                # fill in PARTICIPANT and TENANT_TOKEN (TEAM_PREFIX=team-1)
-                                    # put the trainer's bootcamp.env in this folder
-bash setup/connect_aws.sh           # first time; later: aws sso login --profile poc-agents
+cp .env.example .env                # then fill in every empty value (token and trainer values)
+aws sso login --profile poc-agents
 python setup/check_setup.py         # Python, settings, AWS login, cross-account model call
 ```
 
-`.env`, `bootcamp.env` and `config.env` are git-ignored (see `.gitignore`). Never commit them.
-
-### 3. Test and run locally
+### 3. Unit tests
 
 ```bash
 pytest src/tests -q                 # 70 offline tests, no AWS or LOS calls
-
-set -a; source bootcamp.env; set +a
-python src/mcp/server.py            # MCP server on http://localhost:8000/mcp
-npx @modelcontextprotocol/inspector # Streamable HTTP, URL http://localhost:8000/mcp, paste the token into auth_token
 ```
 
-### 4. Deploy
+### 4. Run and test locally in the chat UI (no deploy)
+
+Step by step, with troubleshooting: [docs/local-testing.md](docs/local-testing.md). In short, three windows,
+each after `set -a; source .env; set +a`:
+
+```bash
+python src/mcp/server.py                                 # 1. tools       -> localhost:8000
+(cd src/agent && python main.py)                         # 2. agent       -> localhost:8080
+export AGENT_LOCAL_URL=http://localhost:8080/invocations # 3. chat UI     -> localhost:8501
+streamlit run src/ui.py --server.address localhost
+```
+
+### 5. Deploy
 
 ```bash
 aws sso login --profile poc-agents
@@ -144,13 +145,13 @@ aws sso login --profile poc-agents
 ./build_and_deploy.sh               # build, upload, deploy the team-1-capstone stack (~10 min)
 ```
 
-- Builds two Linux ARM64 zips from `src/`: the MCP package (`src/mcp/`) and the agent package (`src/agent/` +
-  `los_agents_common`), uploads them under timestamped S3 keys and deploys `template.yml`.
+- Builds two Linux ARM64 zips from `src/` (MCP server, and agent + `los_agents_common`), uploads them under
+  timestamped S3 keys and deploys `template.yml`.
 - On Windows (Git Bash) the script adds an empty `pywin32` placeholder wheel (`setup/make_pywin32_stub.py`) and
   zips with Python when `zip` is not installed - no extra steps.
 - Every code change: `pytest src/tests -q && ./build_and_deploy.sh`.
 
-### 5. Talk to the deployed agent
+### 6. Talk to the deployed agent
 
 ```bash
 python src/invoke.py "Show me the details for relationship XYZ0000254C"
@@ -159,7 +160,7 @@ python src/invoke.py "Show me the details for relationship XYZ0000254C"
 python src/invoke.py "Create a commercial relationship named Team1 Demo Co"
 python src/invoke.py --session <session-id> "Yes, create it"
 
-streamlit run src/ui.py --server.address localhost   # chat UI on http://localhost:8501
+streamlit run src/ui.py --server.address localhost   # chat UI for the deployed agent (AGENT_LOCAL_URL not set)
 python src/evals/run_presets.py                      # eval presets (add --include-writes for the write ones)
 ```
 
@@ -168,6 +169,7 @@ Writes only against the POC test tenant.
 ## Demo
 
 Demo script and questions: [docs/tool-test-questions.txt](docs/tool-test-questions.txt).
+Test your changes locally in the chat UI (step by step): [docs/local-testing.md](docs/local-testing.md).
 Eval presets: [docs/evals.md](docs/evals.md). What every file does, with panel questions: [docs/file-guide.md](docs/file-guide.md).
 
 ### Sample read

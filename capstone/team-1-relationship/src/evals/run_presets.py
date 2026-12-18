@@ -4,8 +4,8 @@
     python src/evals/run_presets.py --include-writes   # also the write presets (POC test tenant only - creates records)
     python src/evals/run_presets.py --only p3 w2       # just these
 
-Run from the team folder. Same wiring as invoke.py: TEAM_PREFIX and TENANT_TOKEN from .env, AWS_REGION /
-AWS_PROFILE from bootcamp.env. A preset's turns run in one session, in order. The expect_any /
+Run from the team folder. Same wiring as invoke.py: every setting comes from the team folder's .env.
+A preset's turns run in one session, in order. The expect_any /
 expect_none checks are a quick signal only - read the printed answers to judge the behaviour.
 """
 
@@ -20,10 +20,8 @@ import boto3
 from dotenv import load_dotenv
 
 HERE = Path(__file__).resolve().parent
-ROOT = next(p for p in HERE.parents if (p / "setup" / "check_setup.py").exists())  # the team folder
-load_dotenv(ROOT / "config.env")
-load_dotenv(ROOT / ".env")
-load_dotenv(ROOT / "bootcamp.env")
+TEAM = next(p for p in HERE.parents if (p / "template.yml").exists())  # the team-1-relationship folder
+load_dotenv(TEAM / ".env")                # every setting lives in this one file
 
 CONFIG = HERE / "relationship_capstone_agent.json"
 
@@ -72,7 +70,7 @@ def main() -> int:
 
     token = os.environ.get("TENANT_TOKEN", "")
     if not token:
-        raise SystemExit("TENANT_TOKEN is not set (.env in the team folder).")
+        raise SystemExit("TENANT_TOKEN is not set in .env.")
     region = os.environ["AWS_REGION"]
     team = os.environ["TEAM_PREFIX"]
     arn = agent_runtime_arn(region, f"{team}-capstone")
