@@ -1,0 +1,8 @@
+Collateral Policy - Valuation and Advance Rates (Demo, no customer data)
+
+Eligible collateral must be valued prior to closing and re-appraised periodically based on asset class:
+- Commercial Real Estate: independent MAI appraisal required; maximum Loan-to-Value (LTV) is 75%.
+- Accounts Receivable (eligible < 90 days): standard advance rate up to 80% of eligible net receivables.
+- Inventory: standard advance rate up to 50% of eligible finished goods, subject to field exam verification.
+
+Ineligible or stale-dated collateral must be excluded from the borrowing base calculation.

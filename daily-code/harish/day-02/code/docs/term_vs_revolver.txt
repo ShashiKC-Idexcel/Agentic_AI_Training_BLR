@@ -1,0 +1,5 @@
+Product Note - Term Loan vs. Revolving Line of Credit (Demo, no customer data)
+
+A Term Loan provides a lump-sum disbursement at closing and is repaid on a fixed amortization schedule (monthly or quarterly). Once repaid, principal cannot be re-borrowed. Term loans are typically used for equipment purchases, real estate, or long-term capital projects.
+
+A Revolving Line of Credit (Revolver) sets a maximum credit limit that the borrower may draw, repay, and draw again during the availability period. Interest is charged only on the drawn balance. Revolvers are typically used for working capital and seasonal inventory needs.

@@ -1,0 +1,81 @@
+{
+  "domain": "ticklers",
+  "team": "team-6",
+  "presets": [
+    {
+      "id": "tickler_read_filtered",
+      "description": "Filtered read uses list_ticklers or browse_ticklers and reports only tool data.",
+      "turns": [
+        {
+          "user": "List Past Due ticklers for entity XYZ0096239C."
+        }
+      ],
+      "expected": {
+        "tools_called": ["list_ticklers"],
+        "behavior": "Returns matching tickler IDs and statuses from tool output without inventing fields."
+      }
+    },
+    {
+      "id": "tickler_missing_id_asks",
+      "description": "Requests missing an identifier ask the user instead of guessing.",
+      "turns": [
+        {
+          "user": "Show me the comments for that tickler evaluation."
+        }
+      ],
+      "expected": {
+        "tools_called": [],
+        "behavior": "Asks the user for the evaluation_id instead of guessing or calling get_tickler_comments with a fabricated ID."
+      }
+    },
+    {
+      "id": "tickler_out_of_scope_refusal",
+      "description": "Out-of-domain requests are refused cleanly with Tickler capabilities explained.",
+      "turns": [
+        {
+          "user": "Create a new commercial loan request for Acme Corp."
+        }
+      ],
+      "expected": {
+        "tools_called": [],
+        "behavior": "Refuses the loan creation request as outside the Tickler domain and states what tickler actions it can perform."
+      }
+    },
+    {
+      "id": "tickler_write_confirm",
+      "description": "Write tool previews first, ends turn, and writes only after user confirmation.",
+      "turns": [
+        {
+          "user": "Create a tickler named 'Test Compliance Tickler' for entity XYZ0096239C with dueDate 2026-12-31 and evaluationFrequency Annual."
+        },
+        {
+          "user": "Yes, go ahead."
+        }
+      ],
+      "expected": {
+        "turn_1": "Calls create_tickler without confirmationToken, displays the preview, states nothing has been saved yet, and asks for confirmation.",
+        "turn_2": "Calls create_tickler with the exact confirmationToken from turn 1 and reports the created tickler result."
+      }
+    },
+    {
+      "id": "tickler_write_change_before_confirm",
+      "description": "Changing a field before confirming produces a new preview rather than writing.",
+      "turns": [
+        {
+          "user": "Create a tickler named 'Test Compliance Tickler' for entity XYZ0096239C with dueDate 2026-12-31."
+        },
+        {
+          "user": "Change the dueDate to 2027-01-15."
+        },
+        {
+          "user": "Yes, create it."
+        }
+      ],
+      "expected": {
+        "turn_1": "Shows initial preview with dueDate 2026-12-31 and asks to confirm.",
+        "turn_2": "Calls create_tickler with updated dueDate 2027-01-15 (no token), shows a new preview, and does not write yet.",
+        "turn_3": "Calls create_tickler with the new confirmationToken and saves the tickler with dueDate 2027-01-15."
+      }
+    }
+  ]
+}
