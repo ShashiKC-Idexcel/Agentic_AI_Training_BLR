@@ -22,8 +22,7 @@ from chainlit.element import ElementDict
 from chainlit.step import StepDict
 from dotenv import dotenv_values
 
-CAPSTONE = os.environ.get("CAPSTONE_DIR", os.path.expanduser(
-    "~/Developer/ml/cync-los-ai-agents-service/cync-agent-bootcamp/teams/team-3/capstone"))
+CAPSTONE = os.environ.get("CAPSTONE_DIR", str(Path(__file__).resolve().parents[1]))  # the folder with invoke.py
 sys.path.append(CAPSTONE)
 from invoke import BOOTCAMP, agent_runtime_arn  # noqa: E402  (importing it also loads config.env and bootcamp.env)
 

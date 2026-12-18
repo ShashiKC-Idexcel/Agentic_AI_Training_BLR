@@ -18,7 +18,10 @@ from dotenv import load_dotenv
 
 HERE = Path(__file__).resolve().parent
 load_dotenv(HERE / "config.env")
-BOOTCAMP = next(p for p in HERE.parents if (p / "setup" / "check_setup.py").exists())  # the cync-agent-bootcamp folder
+# The nearest folder above with bootcamp.env: cync-agent-bootcamp, or capstone/ in the training repo.
+BOOTCAMP = next((p for p in HERE.parents if (p / "bootcamp.env").exists()), None)
+if BOOTCAMP is None:
+    raise SystemExit("bootcamp.env not found in any folder above this one - copy bootcamp.env.example to bootcamp.env.")
 load_dotenv(BOOTCAMP / ".env")            # your TENANT_TOKEN
 load_dotenv(BOOTCAMP / "bootcamp.env")    # shared settings (AWS_REGION, ...)
 
