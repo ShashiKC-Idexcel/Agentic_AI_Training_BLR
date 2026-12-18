@@ -1,4 +1,0 @@
-# Local chat UI only - not part of the deployed packages (build_and_deploy.sh builds agent/ and mcp/).
-streamlit
-boto3
-python-dotenv
