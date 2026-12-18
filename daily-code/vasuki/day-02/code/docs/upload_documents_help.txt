@@ -1,0 +1,7 @@
+How to Upload Documents to a Loan Request
+
+Open the loan request and select the Documents tab. Choose Upload, then pick the file from your computer. Supported formats are PDF, DOCX, JPG and PNG. The maximum file size is 25 MB per file.
+
+After the upload finishes, select a document category such as Tax Return, Bank Statement or Identity Proof. A document without a category stays in the Unclassified list and is not included in the credit package.
+
+If an upload fails, check the file size and format first. If the problem continues, refresh the page and try again, or contact the support desk.
