@@ -1,36 +1,20 @@
-# ── Secrets (never commit) ────────────────────────────────────────────────────
+# Secrets
 .env
-*.env
-config.env
-bootcamp.env
-!*.env.example
+*.pem
+*.key
 
-# ── Build artifacts ───────────────────────────────────────────────────────────
-.build/
-*.zip
-dist/
-build/
-
-# ── Python ────────────────────────────────────────────────────────────────────
+# Python
 __pycache__/
-*.py[cod]
-*.pyo
-*.pyd
-*.so
-*.egg
-*.egg-info/
-.eggs/
-venv/
+*.pyc
 .venv/
-env/
-.Python
+venv/
+.ipynb_checkpoints/
 
-# ── AWS / SAM ─────────────────────────────────────────────────────────────────
-.aws-sam/
-samconfig.toml
+# Node
+node_modules/
 
-# ── IDE / OS ──────────────────────────────────────────────────────────────────
+# OS / IDE
+.DS_Store
+Thumbs.db
 .vscode/
 .idea/
-*.DS_Store
-Thumbs.db
