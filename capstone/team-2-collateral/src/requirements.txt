@@ -1,0 +1,5 @@
+# UI/CLI client only. No service-repo checkout or local agent runtime is needed.
+streamlit>=1.49,<2
+boto3>=1.40,<2
+httpx>=0.27,<1
+python-dotenv>=1.1,<2
