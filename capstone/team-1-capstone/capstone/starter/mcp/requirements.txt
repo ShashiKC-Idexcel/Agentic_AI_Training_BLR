@@ -1,0 +1,5 @@
+# Everything the MCP server imports - AgentCore Runtime has no Lambda layers.
+# mcp 2.0 removed mcp.server.fastmcp; same pin as the service repo's MCP servers.
+mcp<2
+httpx
+starlette

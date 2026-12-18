@@ -1,0 +1,6 @@
+# Everything main.py imports must be here - AgentCore Runtime has no Lambda layers.
+# los_agents_common is NOT on PyPI; build_and_deploy.sh installs it from SERVICE_REPO.
+bedrock-agentcore
+strands-agents
+# initialize_tools() reaches the gateway with SigV4 through this client
+mcp-proxy-for-aws
