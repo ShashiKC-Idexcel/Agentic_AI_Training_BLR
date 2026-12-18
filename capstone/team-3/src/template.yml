@@ -66,7 +66,7 @@ Resources:
     Type: AWS::BedrockAgentCore::Runtime
     Properties:
       AgentRuntimeName: !Sub "${RuntimePrefix}_capstone_mcp"
-      Description: !Sub "Bootcamp capstone MCP server - ${TeamPrefix}"
+      Description: !Sub "Bootcamp src MCP server - ${TeamPrefix}"
       RoleArn: !Ref RuntimeRoleArn
       ProtocolConfiguration: MCP
       NetworkConfiguration:
@@ -88,7 +88,7 @@ Resources:
   McpGateway:
     Type: AWS::BedrockAgentCore::Gateway
     Properties:
-      Name: !Sub "${TeamPrefix}-capstone-gw"
+      Name: !Sub "${TeamPrefix}-src-gw"
       ProtocolType: MCP
       ProtocolConfiguration:
         Mcp:
@@ -101,7 +101,7 @@ Resources:
     Type: AWS::BedrockAgentCore::GatewayTarget
     Properties:
       GatewayIdentifier: !Ref McpGateway
-      Name: !Sub "${TeamPrefix}-capstone-target"
+      Name: !Sub "${TeamPrefix}-src-target"
       # MCP server targets need an IAM credential provider (a Lambda target must NOT have one).
       CredentialProviderConfigurations:
         - CredentialProviderType: GATEWAY_IAM_ROLE
@@ -124,7 +124,7 @@ Resources:
     Type: AWS::BedrockAgentCore::Memory
     Properties:
       Name: !Sub "${RuntimePrefix}_capstone_memory"
-      Description: !Sub "Bootcamp capstone conversations - ${TeamPrefix}"
+      Description: !Sub "Bootcamp src conversations - ${TeamPrefix}"
       EventExpiryDuration: 7   # days; conversations hold borrower data, so don't keep them longer than needed
 
   AgentRuntime:
@@ -133,7 +133,7 @@ Resources:
     DependsOn: McpGatewayTarget
     Properties:
       AgentRuntimeName: !Sub "${RuntimePrefix}_capstone_agent"
-      Description: !Sub "Bootcamp capstone agent - ${TeamPrefix}"
+      Description: !Sub "Bootcamp src agent - ${TeamPrefix}"
       RoleArn: !Ref RuntimeRoleArn
       NetworkConfiguration:
         NetworkMode: PUBLIC
@@ -149,7 +149,7 @@ Resources:
               Prefix: !Ref AgentPackageKey
       EnvironmentVariables:
         LOG_LEVEL: INFO
-        SERVICE_NAME: !Sub "${TeamPrefix}-capstone-agent"
+        SERVICE_NAME: !Sub "${TeamPrefix}-src-agent"
         AGENTCORE_GATEWAY_URL: !GetAtt McpGateway.GatewayUrl
         AGENTCORE_MEMORY_ID: !GetAtt AgentMemory.MemoryId   # read by los_agents_common agentcore_memory_session
         CROSS_ACCOUNT_ROLE: !Ref CrossAccountRoleArn
