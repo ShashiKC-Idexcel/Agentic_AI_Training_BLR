@@ -1,0 +1,8 @@
+Demo product note (no customer data).
+
+A commitment is an umbrella credit facility. It sets the total approved credit limit for a borrower group, and
+individual loan requests are organised under it. The commitment application number is the reference users see,
+for example XYZ0001234. The internal numeric commitment ID is never shown to users.
+
+A commitment moves through stages such as Application, Credit Review, Approval and Booked. Each loan under the
+commitment has its own stage as well.

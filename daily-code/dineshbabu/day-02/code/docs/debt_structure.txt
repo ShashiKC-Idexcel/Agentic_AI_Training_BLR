@@ -1,0 +1,6 @@
+Demo product note (no customer data).
+
+A structured-debt commitment has a debt structure with one or more debt classes, also called tranches.
+Each class has a rank, a default lien type, a payment sharing basis and a subordination rule.
+First Out classes are repaid before Last Out classes. Each loan under the commitment can be linked to one debt class.
+A debt structure can only be added when the commitment is created with structured debt switched on.
