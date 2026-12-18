@@ -11,8 +11,14 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BUILD="${HERE}/.build"
 
-[[ -f "${HERE}/config.env" ]] || { echo "config.env missing: cp config.env.example config.env and fill it in" >&2; exit 1; }
-set -a; source "${HERE}/config.env"; set +a
+SRC="${HERE}/src"   # agent/, mcp/ and services/ live in src/
+
+# Team values (TEAM_PREFIX, optional SERVICE_REPO / ENABLE_REASONING): config.env if you have one,
+# otherwise the .env copied from .env.example.
+if [[ -f "${HERE}/config.env" ]]; then TEAM_ENV="${HERE}/config.env"
+elif [[ -f "${HERE}/.env" ]]; then TEAM_ENV="${HERE}/.env"
+else echo "No config.env or .env in ${HERE}: cp .env.example .env and fill it in" >&2; exit 1; fi
+set -a; source "${TEAM_ENV}"; set +a
 
 # Shared settings (role, model, guardrail, bucket, URLs) come from bootcamp.env at the bootcamp root;
 # a value set in config.env wins.
@@ -24,9 +30,12 @@ while IFS='=' read -r key value; do
   [[ -n "${!key:-}" ]] || export "${key}=${value}"
 done < "${BOOT_ENV}"
 
-# Default: the cync-los-ai-agents-service checkout that contains cync-agent-bootcamp/
+# los_agents_common comes from cync-los-ai-agents-service. Default: that repo cloned next to this one
+# (<workspace>/cync-los-ai-agents-service). Set SERVICE_REPO in config.env / .env to override.
 if [[ -z "${SERVICE_REPO:-}" ]]; then
-  SERVICE_REPO="$(git -C "${HERE}" rev-parse --show-toplevel 2>/dev/null || true)"
+  GIT_ROOT="$(git -C "${HERE}" rev-parse --show-toplevel 2>/dev/null || true)"
+  if [[ -d "${GIT_ROOT}/shared/python/los_agents_common" ]]; then SERVICE_REPO="${GIT_ROOT}"
+  else SERVICE_REPO="$(cd "${GIT_ROOT}/.." 2>/dev/null && pwd)/cync-los-ai-agents-service"; fi
 fi
 for v in TEAM_PREFIX AWS_REGION SERVICE_REPO; do
   [[ -n "${!v:-}" ]] || { echo "${v} is empty (config.env or bootcamp.env)" >&2; exit 1; }
@@ -49,20 +58,20 @@ rm -rf "${BUILD}"
 mkdir -p "${BUILD}/mcp" "${BUILD}/agent"
 
 echo "==> Building the MCP package"
-pip install -q -r "${HERE}/mcp/requirements.txt" --target "${BUILD}/mcp" "${PIP_ARGS[@]}"
-cp "${HERE}/mcp/"*.py "${BUILD}/mcp/"
-cp -r "${HERE}/mcp/tools" "${BUILD}/mcp/"
-cp -r "${HERE}/mcp/services" "${BUILD}/mcp/"
+pip install -q -r "${SRC}/mcp/requirements.txt" --target "${BUILD}/mcp" "${PIP_ARGS[@]}"
+cp "${SRC}/mcp/"*.py "${BUILD}/mcp/"
+cp -r "${SRC}/mcp/tools" "${BUILD}/mcp/"
+[[ -d "${SRC}/services" ]] && cp -r "${SRC}/services" "${BUILD}/mcp/"   # LOS calls used by mcp/tools
 find "${BUILD}/mcp" -name '__pycache__' -type d -prune -exec rm -rf {} +
 (cd "${BUILD}/mcp" && zip -qr "${BUILD}/mcp_package.zip" .)
 
 echo "==> Building the agent package"
-pip install -q -r "${HERE}/agent/requirements.txt" --target "${BUILD}/agent" "${PIP_ARGS[@]}"
+pip install -q -r "${SRC}/agent/requirements.txt" --target "${BUILD}/agent" "${PIP_ARGS[@]}"
 # Install from a copy so pip doesn't write build/ or egg-info files into the service repo
 rm -rf "${BUILD}/common-src" && cp -R "${COMMON}" "${BUILD}/common-src"
 pip install -q "${BUILD}/common-src" --target "${BUILD}/agent" --no-deps --upgrade
-cp "${HERE}/agent/"*.py "${BUILD}/agent/"
-cp -r "${HERE}/agent/prompts" "${BUILD}/agent/"
+cp "${SRC}/agent/"*.py "${BUILD}/agent/"
+cp -r "${SRC}/agent/prompts" "${BUILD}/agent/"
 find "${BUILD}/agent" -name '__pycache__' -type d -prune -exec rm -rf {} +
 (cd "${BUILD}/agent" && zip -qr "${BUILD}/agent_package.zip" .)
 
@@ -107,4 +116,4 @@ sam deploy \
 echo "==> Stack outputs"
 aws cloudformation describe-stacks --stack-name "${STACK}" --region "${AWS_REGION}" \
   --query 'Stacks[0].Outputs[].{Key:OutputKey,Value:OutputValue}' --output table
-echo "Next: python invoke.py \"<your question>\""
+echo "Next: python src/invoke.py \"<your question>\""

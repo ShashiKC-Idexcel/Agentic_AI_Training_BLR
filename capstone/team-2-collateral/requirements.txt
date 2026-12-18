@@ -1,0 +1,51 @@
+# Everything the Team 2 capstone imports locally (agent, MCP server, Streamlit UI, tests), for one venv.
+# Collected from the bootcamp (setup/requirements.txt and the capstone starter's agent/ and mcp/
+# requirements) plus the shared los_agents_common package. Install from THIS folder (capstone/team-2-collateral):
+#
+#   python3.13 -m venv .venv && source .venv/bin/activate
+#   pip install -r requirements.txt
+#
+# The deployed runtimes do NOT use this file: build scripts package each capstone's own
+# agent/requirements.txt and mcp/requirements.txt.
+
+# --- AWS ---------------------------------------------------------------------------------------
+boto3
+
+# --- Agents (pinned together, same versions as the production agents) -------------------------
+# strands-agents 1.56.0 removed an event bedrock-agentcore 1.23.0 still imports; raise both together.
+strands-agents==1.55.1
+bedrock-agentcore==1.23.0
+# The agent reaches the AgentCore gateway with SigV4 through this client.
+# 2.0.0 dropped the sse_read_timeout argument los_agents_common passes, so the agent crashes at start.
+mcp-proxy-for-aws==1.8.0
+
+# --- MCP servers ------------------------------------------------------------------------------
+# mcp 2.0 removed mcp.server.fastmcp, which every MCP server here uses.
+mcp<2
+anyio<5
+starlette
+
+# --- HTTP clients for the LOS API -------------------------------------------------------------
+httpx
+requests
+
+# --- Config, UI and tests ---------------------------------------------------------------------
+python-dotenv
+streamlit
+pytest
+
+# --- Shared agent package (los_agents_common) ---------------------------------------------------
+# Not on PyPI. It lives in cync-los-ai-agents-service/shared/python/los_agents_common.
+# Default: clone that repo NEXT TO Agentic_AI_Training_BLR, then run pip from capstone/team-2-collateral (pip resolves
+# this path from the current directory):
+#
+#   <workspace>/
+#   ├── Agentic_AI_Training_BLR/
+#   │   └── capstone/team-2-collateral/  <- run pip install -r requirements.txt here
+#   └── cync-los-ai-agents-service/
+#
+# -e links it, so changes in the service repo are picked up without reinstalling.
+-e ../../../cync-los-ai-agents-service/shared/python/los_agents_common
+#
+# Alternative without a local clone (needs read access to the private repo), replacing the line above:
+# los-agents-common @ git+https://github.com/cync-los/cync-los-ai-agents-service.git#subdirectory=shared/python/los_agents_common
