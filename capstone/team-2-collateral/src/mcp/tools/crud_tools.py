@@ -44,7 +44,10 @@ from typing import List, Optional
 import httpx
 
 from mcp_instance import mcp
-from tools.read_tools import TIMEOUT, _auth_headers, _bare, _base_url, _friendly_error
+from tools.read_tools import (
+    NO_TOKEN_ERROR, NOT_CONFIGURED_ERROR, TIMEOUT,
+    _auth_headers, _bare, _base_url, _friendly_error, _get,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -82,6 +85,7 @@ def confirmation_gate(kind: str, args: dict, token: str, preview: dict, action_t
         "requiresConfirmation": True,
         "preview": preview,
         "confirmationToken": confirmation_token(kind, args),
+        "confirmation_reason": "arguments_changed_or_token_missing" if token else "preview_required",
         "instructions": (
             f"Nothing has been saved yet. Show the user these details, "
             f"ask them to confirm they want to {action_text}, and END YOUR TURN. "
@@ -107,10 +111,12 @@ def _post(path: str, body: dict, token: str) -> dict:
     try:
         resp = httpx.post(url, json=body, headers=_auth_headers(bare), timeout=TIMEOUT)
     except httpx.TimeoutException:
-        return {"error": "LOS did not respond in time. The change may or may not have been saved -- check before retrying."}
+        return {"error": "LOS did not respond in time. The change may or may not have been saved -- read before retrying.", "outcome_unknown": True, "retry_allowed": False}
     except httpx.ConnectError:
         return {"error": "Cannot reach the LOS API -- check VPN or network connection."}
     logger.info("POST %s -> %s", path, resp.status_code)
+    if resp.status_code >= 500:
+        return {"error": "LOS returned a server error. The save outcome is unknown; do not claim nothing was written or repeat the write. Search/read the record first.", "http_status": resp.status_code, "outcome_unknown": True, "retry_allowed": False}
     if resp.status_code not in (200, 201):
         return _friendly_error(resp.status_code, body.get("mainTypeName") or body.get("collateralName") or "")
     return resp.json() if resp.text else {"success": True}
@@ -125,13 +131,40 @@ def _put(path: str, body: dict, token: str) -> dict:
     try:
         resp = httpx.put(url, json=body, headers=_auth_headers(bare), timeout=TIMEOUT)
     except httpx.TimeoutException:
-        return {"error": "LOS did not respond in time. The change may or may not have been saved -- check before retrying."}
+        return {"error": "LOS did not respond in time. The change may or may not have been saved -- read before retrying.", "outcome_unknown": True, "retry_allowed": False}
     except httpx.ConnectError:
         return {"error": "Cannot reach the LOS API -- check VPN or network connection."}
     logger.info("PUT %s -> %s", path, resp.status_code)
-    if resp.status_code in (200, 201):
+    if resp.status_code >= 500:
+        return {"error": "LOS returned a server error. Read before retrying; the save outcome is unknown.", "http_status": resp.status_code, "outcome_unknown": True, "retry_allowed": False}
+    if resp.status_code in (200, 201, 204):
         return resp.json() if resp.text else {"success": True}
     return _friendly_error(resp.status_code, body.get("collateralId") or "")
+
+
+def _get_record(collateral_id: str, token: str) -> dict:
+    """GET /collateral/records/{collateralId} -- full editable record (NOT the snapshot).
+
+    Required before every PUT because the LOS treats PUT /collateral/records as a full replace:
+    any field not sent in the body is overwritten with null. This call fetches the current record
+    so we can merge only the user's changes over it and re-send everything.
+
+    Reference: collateral_agent_src/src/service/crud/los_client.py -> get_record()
+    """
+    if not _base_url():
+        return NOT_CONFIGURED_ERROR
+    if not _bare(token):
+        return NO_TOKEN_ERROR
+    url = f"{_base_url()}/collateral/records/{collateral_id}"
+    try:
+        resp = httpx.get(url, headers=_auth_headers(_bare(token)), timeout=TIMEOUT)
+    except httpx.TimeoutException:
+        return {"error": "LOS did not respond in time."}
+    except httpx.ConnectError:
+        return {"error": "Cannot reach the LOS API."}
+    if resp.status_code != 200:
+        return _friendly_error(resp.status_code, context=collateral_id)
+    return resp.json()
 
 
 def _create_default_sections(path: str, token: str) -> dict:
@@ -378,6 +411,7 @@ def create_collateral_subtype(
         "max_lien_limit": effective_lien,
         "recovery_rate": rr,
         "collateral_code": collateral_code,
+        "sub_type_description": sub_type_description,
     }
 
     gate = confirmation_gate(
@@ -521,13 +555,19 @@ def create_collateral(
     if collateral_value is not None and collateral_value < 0:
         return {"error": "collateral_value must be 0 or greater."}
 
+    if owner_percent is not None and not 0 <= owner_percent <= 100:
+        return {"error": "owner_percent must be between 0 and 100."}
+
     args = {
         "collateral_name": name,
         "sub_type_id": sub_type_id,
         "owner_entity_id": owner_entity_id,
-        "owner_percent": owner_percent,
+        "owner_percent": float(owner_percent if owner_percent is not None else 100),
         "collateral_value": collateral_value,
         "valuation_source_id": valuation_source_id,
+        "ownership_type_id": ownership_type_id,
+        "valuation_date": valuation_date,
+        "description": description,
     }
 
     gate = confirmation_gate(
@@ -536,7 +576,7 @@ def create_collateral(
             "collateralName": name,
             "subTypeId": sub_type_id,
             "ownerEntityId": owner_entity_id,
-            "ownerPercent": owner_percent or 100,
+            "ownerPercent": owner_percent if owner_percent is not None else 100,
             "ownershipTypeId": ownership_type_id,
             "collateralValue": collateral_value,
             "valuationSourceId": valuation_source_id,
@@ -549,10 +589,23 @@ def create_collateral(
     if gate:
         return gate
 
+    subtype = _get(f"/collateral/subType/{sub_type_id}", auth_token, "collateral subtype")
+    if isinstance(subtype, dict) and "error" in subtype:
+        return subtype
+    if not isinstance(subtype, dict) or not subtype.get("mainTypeCode"):
+        return {"error": "Could not resolve the subtype's main type code. No create request was sent."}
     payload: dict = {
         "collateralName": name,
         "subTypeId": sub_type_id,
-        "confirmed": True,
+        "mainTypeCode": subtype["mainTypeCode"],
+        "collateralValue": collateral_value,
+        "valuationSource": valuation_source_id,
+        "valuationDate": valuation_date,
+        "description": description,
+        "collateralCode": None,
+        "address": {key: None for key in ("address1", "address2", "city", "state", "zipcode", "country", "county", "msa", "coordinates")},
+        "rManager": None,
+        "numberOfCopies": "",
     }
     if collateral_value is not None:
         payload["collateralValue"] = collateral_value
@@ -564,7 +617,7 @@ def create_collateral(
         payload["description"] = description
     owner_entry: dict = {
         "entityId": owner_entity_id,
-        "ownerPercent": owner_percent or 100,
+        "ownerPercent": owner_percent if owner_percent is not None else 100,
         "isPrimaryOwner": True,
     }
     if ownership_type_id is not None:
@@ -575,7 +628,11 @@ def create_collateral(
     if "error" in result:
         return result
 
+    if isinstance(result, list):
+        result = result[0] if result else {}
     coll_id = result.get("collateralId") or result.get("collateralUniqueId") or result.get("unique_id")
+    if not coll_id:
+        return {"error": "LOS returned no new collateral ID. Check by name before retrying; the outcome is unknown.", "outcome_unknown": True, "retry_allowed": False}
     realm = result.get("realm", "")
 
     return {
@@ -667,6 +724,7 @@ def update_collateral(
         return {"error": "No fields to update. Provide at least one of: collateral_name, collateral_value, valuation_date, valuation_source_id, description."}
 
     args = {"collateral_id": collateral_id, **changes}
+    logger.info("update_collateral: %s fields=%s token_sent=%s", collateral_id, sorted(changes), bool(confirmationToken))
 
     gate = confirmation_gate(
         "update_collateral", args, confirmationToken,
@@ -680,11 +738,37 @@ def update_collateral(
     if gate:
         return gate
 
-    payload = {"collateralId": collateral_id, **changes}
-    result = _put("/collateral/records", payload, auth_token)
+    # GET the full current record first -- PUT is a full replace on the LOS side.
+    # Sending only the changed fields would wipe every other field (name, owners, address, etc.)
+    # Reference: collateral_agent_src/src/service/crud/cl_crud_tools.py -> _update_collateral()
+    bare_token = _bare(auth_token)
+    logger.info("update_collateral: GET current record for %s", collateral_id)
+    current = _get_record(collateral_id, bare_token)
+    if "error" in current:
+        logger.warning("update_collateral: GET failed for %s: %s", collateral_id, current["error"])
+        return {"error": f"Could not read collateral {collateral_id} before updating: {current['error']}"}
+    if not current.get("collateralId"):
+        logger.warning("update_collateral: record %s not found in GET response", collateral_id)
+        return {"error": f"Collateral {collateral_id} not found -- cannot update."}
+
+    # Merge: start from the full current record, overlay only the user's changed fields.
+    payload = dict(current)
+    payload.update(changes)
+
+    # Ensure collateralValue is numeric -- Postgres returns it as a string from GET
+    if "collateralValue" in payload:
+        try:
+            payload["collateralValue"] = float(payload["collateralValue"])
+        except (ValueError, TypeError):
+            pass
+
+    logger.info("update_collateral: PUT %s with fields=%s", collateral_id, sorted(changes))
+    result = _put("/collateral/records", payload, bare_token)
     if "error" in result:
+        logger.warning("update_collateral: PUT failed for %s: %s", collateral_id, result["error"])
         return result
 
+    logger.info("update_collateral: success for %s", collateral_id)
     return {
         "success": True,
         "collateralId": collateral_id,

@@ -1,7 +1,7 @@
-"""MCP server entrypoint — Team 2 Collateral Type & Creation agent.
+"""MCP server entrypoint -- Team 2 Collateral Type & Creation agent.
 
 Imports every tool module for @mcp.tool() registration (import-time side effect),
-then serves streamable HTTP on 0.0.0.0:8000/mcp — the port/path AgentCore Runtime expects.
+then serves streamable HTTP on 0.0.0.0:8000/mcp -- the port/path AgentCore Runtime expects.
 
 Run locally:
     cd teams/team-2/capstone
@@ -18,13 +18,9 @@ Reference: collateral_agent_src/mcp/read/server.py
 
 import logging
 import os
-import sys
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # services/ sits next to mcp/ locally (deploy copies it into mcp/)
 
 from mcp_instance import mcp
-from tools import crud_tools, read_tools, search_tools  # noqa: F401 — imported for @mcp.tool() registration
+from tools import crud_tools, read_tools, search_tools, taxonomy_tools  # noqa: F401
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"))
 

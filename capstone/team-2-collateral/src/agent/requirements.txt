@@ -4,9 +4,6 @@
 # Pinned deliberately — same versions as every production agent in cync-los-ai-agents-service.
 # strands-agents 1.56.0 removed BidiAfterInvocationEvent which bedrock-agentcore 1.23.0 imports.
 # Raise both together once bedrock-agentcore is updated to not need that import.
-# mcp-proxy-for-aws 2.0.0 dropped the sse_read_timeout argument initialize_tools() passes, so the
-# runtime crashes at start ("The runtime process exited unexpectedly").
 mcp-proxy-for-aws==1.8.0
 strands-agents==1.55.1
 bedrock-agentcore==1.23.0
-mcp<2
