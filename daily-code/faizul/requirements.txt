@@ -1,0 +1,9 @@
+# Bootcamp practice + labs. The service repo pins its own versions; keep labs in line with it.
+boto3
+strands-agents
+bedrock-agentcore
+mcp<2            # same pin as the service repo; 2.x renamed the streamable HTTP client
+python-dotenv
+requests
+httpx            # used by the capstone starter's tools and tests
+pytest
