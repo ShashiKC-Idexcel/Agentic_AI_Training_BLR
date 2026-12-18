@@ -9,6 +9,14 @@ invoke.py ──► Agent Runtime ──SigV4──► your Gateway ──► MC
                   └── assumes CROSS_ACCOUNT_ROLE ──► Sonnet 4.6 in Los_Poc_Bedrock
 ```
 
+## Architecture
+
+![Architecture](docs/architecture.jpg)
+
+## Sequence diagram
+
+![Sequence diagram](docs/sequence-diagram.jpg)
+
 ## What's here
 
 | Path | What it is | Do you edit it? |
