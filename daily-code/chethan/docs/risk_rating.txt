@@ -1,0 +1,19 @@
+Risk Rating in CYNC LOS
+
+The Risk Rating module provides AI-powered credit risk assessment for commercial lending. Risk ratings help lenders evaluate the creditworthiness of borrowers and make informed lending decisions.
+
+Risk Rating Models:
+1. Financial Risk Models - Analyze financial statements, ratios, and trends
+2. Industry Risk Models - Assess risks specific to the borrower's industry sector
+3. Management Risk Models - Evaluate the quality and experience of management teams
+4. Collateral Risk Models - Assess the quality and coverage of pledged collateral
+
+The Risk Rating service uses Amazon Bedrock AI to analyze financial data and generate risk scores on a scale of 1-10, where 1 is lowest risk and 10 is highest risk. Risk ratings are calculated at loan origination and updated periodically based on new financial information.
+
+Risk Rating Agent capabilities:
+- Calculate risk scores based on financial data
+- Explain risk factors and scoring rationale
+- Compare borrower risk profiles against industry benchmarks
+- Generate risk rating reports for credit committees
+
+The system maintains a library of risk rating templates that can be customized for different loan types, industries, and lending policies.

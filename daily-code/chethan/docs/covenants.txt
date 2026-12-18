@@ -1,0 +1,12 @@
+Covenants in CYNC LOS
+
+Financial covenants are contractual obligations that borrowers must meet throughout the life of a loan. The CYNC LOS Covenant module tracks covenant compliance and alerts lenders when covenants are breached.
+
+Types of Covenants:
+1. Financial Covenants - Requirements based on financial ratios like Debt Service Coverage Ratio (DSCR), Loan-to-Value (LTV), and Debt-to-Equity ratios.
+2. Operational Covenants - Requirements about business operations, such as maintaining insurance, providing financial statements, or restrictions on additional borrowing.
+3. Negative Covenants - Restrictions on what the borrower cannot do, like selling major assets without approval.
+
+The Covenant Assist agent can help lenders track covenant status, calculate compliance, and generate breach notifications. Covenant templates can be configured in the Covenant Admin UI with specific thresholds and testing frequencies.
+
+Covenant evaluation happens automatically based on the testing schedule (quarterly, annually, etc.). When a breach is detected, the system generates exception workflows for review and resolution.

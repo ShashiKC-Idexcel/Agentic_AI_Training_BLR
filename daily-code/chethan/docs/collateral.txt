@@ -1,0 +1,18 @@
+Collateral Management in CYNC LOS
+
+The Collateral module helps lenders track and manage assets pledged as security for loans. Collateral can include real estate, equipment, inventory, accounts receivable, and other business assets.
+
+Key Features:
+- Lien Position Tracking: First lien, second lien, subordinated positions
+- Valuation Management: Track current market values and periodic revaluations
+- Borrowing Base Calculations (BBC): For asset-based lending, calculate eligible borrowing amounts based on collateral values and advance rates
+- Ineligibles Management: Track items that don't qualify for borrowing base calculations
+
+The Collateral Assist agent can help retrieve collateral information, calculate borrowing base amounts, and explain lien positions. Collateral data is stored across PostgreSQL, DynamoDB, and Athena depending on the data type.
+
+Collateral types supported include:
+- Real estate (commercial, residential, land)
+- Equipment and machinery
+- Inventory and stock
+- Accounts receivable
+- Securities and investments

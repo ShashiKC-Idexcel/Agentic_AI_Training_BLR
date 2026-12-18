@@ -1,0 +1,24 @@
+Exception Management in CYNC LOS
+
+The Exceptions module tracks policy deviations and covenant breaches that require special attention and approval. Exceptions help lenders manage risk while maintaining flexibility in lending decisions.
+
+Exception Types:
+1. Policy Exceptions - Deviations from standard lending policies (e.g., LTV ratio exceeds policy limit)
+2. Covenant Breaches - Violations of loan covenant terms
+3. Operational Exceptions - Issues with loan servicing or documentation
+4. Compliance Exceptions - Regulatory or compliance-related exceptions
+
+Exception Workflow:
+- Detection: System automatically detects exceptions based on policy rules
+- Categorization: Exceptions are classified by type, severity, and subsector
+- Routing: Exceptions are routed to appropriate approval authorities
+- Resolution: Approvers review, approve, or deny exceptions with comments
+- Tracking: All exceptions are tracked through resolution
+
+The Exceptions service uses Amazon Bedrock vector embeddings for policy similarity matching. When a new exception is created, the system finds similar historical exceptions to help inform the decision.
+
+Exception configuration is managed in the Exceptions Admin UI, where users can define:
+- Exception types and subtypes
+- Policy embedding for similarity search
+- Approval workflows and escalation rules
+- Industry and subsector classifications

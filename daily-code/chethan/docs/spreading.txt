@@ -1,0 +1,24 @@
+Financial Spreading in CYNC LOS
+
+Financial spreading is the process of extracting financial data from borrower financial statements and normalizing it for analysis. The Spreading module supports multiple financial statement types and automates the spreading process.
+
+Supported Financial Statement Types:
+- Commercial spreads for businesses
+- Agricultural (Agri) spreads for farms and agricultural operations
+- Commercial Real Estate (CRE) spreads for property investors
+- Global Debt Service (GDS) spreads
+- Individual/Personal Financial Statements (PFS)
+
+The spreading process involves:
+1. Document Upload: Borrowers or lenders upload financial statements (PDF, Excel)
+2. AI Extraction: Document Processing service uses Bedrock AI to extract financial data
+3. Period Mapping: Map extracted data to accounting periods (monthly, quarterly, annually)
+4. Calculation: Automatically calculate financial ratios, TTM (trailing twelve months), and custom ratios
+5. Validation: Review and adjust extracted data as needed
+
+The Spreading service architecture includes:
+- 6 Java/Spring Boot backend services (one for each spread type plus lookup service)
+- Node.js orchestrator service for routing and coordination
+- Custom Ratio service for user-defined financial calculations
+
+Financial spreading data feeds into risk rating, covenant compliance, and loan decision workflows.
