@@ -1,0 +1,5 @@
+Commercial Lending Policy - Payment Grace Period (Demo, no customer data)
+
+Standard payment grace period: a scheduled principal or interest payment received within 10 calendar days after the due date is not treated as late and incurs no late fee.
+
+After day 10, a 5% late fee applies to the past-due installment amount. Accounts more than 30 days past due are flagged for relationship manager follow-up and cannot draw on revolving lines until brought current.

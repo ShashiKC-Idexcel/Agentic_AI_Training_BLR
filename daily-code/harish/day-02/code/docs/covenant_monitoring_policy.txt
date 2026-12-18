@@ -1,0 +1,7 @@
+Credit Policy - Financial Covenant Monitoring (Demo, no customer data)
+
+Standard commercial borrowers are subject to quarterly or annual financial covenant testing:
+- Debt Service Coverage Ratio (DSCR): minimum 1.25x, tested quarterly on a trailing 12-month basis.
+- Maximum Leverage Ratio (Total Debt / EBITDA): maximum 3.50x unless an approved exception is documented in the credit memo.
+
+Borrowers must submit CPA-reviewed or audited financial statements within 90 days of fiscal year-end and management-prepared statements within 45 days of each quarter-end. A covenant breach requires a formal waiver or remediation plan approved by Credit Administration.
