@@ -16,7 +16,7 @@ __pycache__/
 .pytest_cache/
 
 # Chainlit's default translations; only our edited en-US.json is kept
-team-3/capstone/loan-chat-ui/.chainlit/translations/*
-!team-3/capstone/loan-chat-ui/.chainlit/translations/en-US.json
+team-3/src/loan-chat-ui/.chainlit/translations/*
+!team-3/src/loan-chat-ui/.chainlit/translations/en-US.json
 
 .DS_Store
