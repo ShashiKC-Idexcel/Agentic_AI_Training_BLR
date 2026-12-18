@@ -1,0 +1,5 @@
+Demo product note (no customer data).
+
+A term loan is repaid on a fixed schedule over an agreed term, usually with monthly or quarterly instalments.
+A revolving line of credit can be drawn, repaid and drawn again up to its limit until the line matures.
+Interest on a revolver is charged only on the amount drawn; an unused fee may apply to the undrawn part.

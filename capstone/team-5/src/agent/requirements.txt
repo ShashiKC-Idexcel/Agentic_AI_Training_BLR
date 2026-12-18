@@ -1,0 +1,13 @@
+# Everything main.py imports must be here - AgentCore Runtime has no Lambda layers.
+# los_agents_common is NOT on PyPI; build_and_deploy.sh installs it from SERVICE_REPO.
+#
+# Pinned to the versions the service repo's deployed agents use (agent-local/shared/uv.lock and the
+# *_agent_src requirements files). Unpinned, pip picked mcp-proxy-for-aws 2.0.1, whose
+# aws_iam_streamablehttp_client() no longer accepts sse_read_timeout; los_agents_common's initialize_tools()
+# passes it, so the agent crashed at cold start ("runtime process exited unexpectedly", NotStabilized).
+bedrock-agentcore==1.23.0
+strands-agents==1.55.1
+# initialize_tools() reaches the gateway with SigV4 through this client
+mcp-proxy-for-aws==1.8.0
+# mcp 2.x removed APIs the 1.x stack uses; same pin as the service repo
+mcp==1.30.0
