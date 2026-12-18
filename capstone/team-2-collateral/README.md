@@ -55,7 +55,7 @@ PostgreSQL RDS  (schema: coll.*)
 | Runtime | AWS Bedrock AgentCore Runtime (ARM64) |
 | Tools / APIs | Cync LOS REST API, 10 MCP tools (5 read + 5 write) |
 | Infrastructure | SAM / CloudFormation, S3 (artifact storage) |
-| Testing | pytest — 37 unit tests |
+| Testing | pytest |
 | Demo UI | Streamlit |
 
 ## Tools (11 total)

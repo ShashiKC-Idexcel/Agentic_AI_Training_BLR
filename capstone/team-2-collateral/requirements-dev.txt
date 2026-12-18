@@ -1,4 +1,4 @@
--r requirements.txt
--r mcp/requirements.txt
+-r ./src/agent/requirements.txt
+-r ./src/mcp/requirements.txt
 pytest>=8,<10
 strands-agents==1.55.1
