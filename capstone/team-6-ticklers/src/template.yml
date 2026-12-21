@@ -93,7 +93,7 @@ Resources:
         Mcp:
           SessionConfiguration:
             SessionTimeoutInSeconds: 900
-      AuthorizerType: NONE
+      AuthorizerType: AWS_IAM
       RoleArn: !Ref RuntimeRoleArn
 
   McpGatewayTarget:

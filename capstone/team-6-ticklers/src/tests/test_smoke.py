@@ -16,17 +16,23 @@ import pytest
 from dotenv import load_dotenv
 
 STARTER = Path(__file__).resolve().parents[1]
-BOOTCAMP = next(p for p in STARTER.parents if (p / "setup" / "check_setup.py").exists())
 sys.path.insert(0, str(STARTER / "mcp"))
-
-load_dotenv(BOOTCAMP / ".env")
-load_dotenv(BOOTCAMP / "bootcamp.env")
-load_dotenv(STARTER / "config.env", override=True)
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("RUN_SMOKE_TESTS") != "1",
     reason="Set RUN_SMOKE_TESTS=1 to run live POC connection smoke tests",
 )
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _load_smoke_config():
+    # The cync-agent-bootcamp folder if present; BOOTCAMP_ROOT overrides; otherwise this project's root.
+    bootcamp = Path(os.environ["BOOTCAMP_ROOT"]) if os.environ.get("BOOTCAMP_ROOT") else next(
+        (p for p in STARTER.parents if (p / "setup" / "check_setup.py").exists()), STARTER.parent
+    )
+    load_dotenv(bootcamp / ".env")
+    load_dotenv(bootcamp / "bootcamp.env")
+    load_dotenv(STARTER / "config.env", override=True)
 
 
 def _los_covenant_url() -> str:

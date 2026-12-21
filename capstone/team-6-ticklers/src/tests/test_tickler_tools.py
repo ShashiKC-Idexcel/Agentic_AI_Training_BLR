@@ -105,6 +105,16 @@ def test_update_tickler_preview_then_confirm():
     }
 
 
+def test_update_tickler_token_bound_to_target_id():
+    payload = {"ticklerId": "T-1", "ticklerName": "Reviewed"}
+    preview = crud_tools.update_tickler("T-1", payload, auth_token="tok")
+    with patch.object(crud_tools.httpx, "request") as req:
+        res = crud_tools.update_tickler("T-2", payload, confirmationToken=preview["confirmationToken"], auth_token="tok")
+    assert res["requiresConfirmation"] is True
+    assert res["confirmationToken"] != preview["confirmationToken"]
+    req.assert_not_called()
+
+
 def test_update_tickler_evaluation_comment_preview_and_confirm():
     assert "required" in crud_tools.update_tickler_evaluation_comment("", "EV-1", "hi", auth_token="tok")["error"]
     with patch.object(crud_tools.httpx, "request", return_value=_mock_response(200, {"updated": True})) as req:

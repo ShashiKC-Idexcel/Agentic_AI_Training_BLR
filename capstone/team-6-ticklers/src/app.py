@@ -14,7 +14,10 @@ import streamlit as st
 from dotenv import load_dotenv
 
 HERE = Path(__file__).resolve().parent
-BOOTCAMP = next(p for p in HERE.parents if (p / "setup" / "check_setup.py").exists())
+# The cync-agent-bootcamp folder if present; BOOTCAMP_ROOT overrides; otherwise this project's root.
+BOOTCAMP = Path(os.environ["BOOTCAMP_ROOT"]) if os.environ.get("BOOTCAMP_ROOT") else next(
+    (p for p in HERE.parents if (p / "setup" / "check_setup.py").exists()), HERE.parent
+)
 
 
 def load_config() -> tuple[str, str, str]:

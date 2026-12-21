@@ -15,14 +15,17 @@ BUILD="${BUILD_DIR:-/tmp/team-6-build}"
 set -a; source "${HERE}/config.env"; set +a
 
 # Shared settings (role, model, guardrail, bucket, URLs) come from bootcamp.env at the bootcamp root;
-# a value set in config.env wins.
+# a value set in config.env wins. The file is optional; missing required values are reported below.
 BOOT_ENV=""; d="${HERE}"
 while [[ "${d}" != "/" ]]; do [[ -f "${d}/bootcamp.env" ]] && { BOOT_ENV="${d}/bootcamp.env"; break; }; d="$(dirname "${d}")"; done
-[[ -n "${BOOT_ENV}" ]] || { echo "bootcamp.env not found above ${HERE}" >&2; exit 1; }
-while IFS='=' read -r key value; do
-  [[ "${key}" =~ ^[A-Z_][A-Z0-9_]*$ ]] || continue
-  [[ -n "${!key:-}" ]] || export "${key}=${value}"
-done < "${BOOT_ENV}"
+if [[ -n "${BOOT_ENV}" ]]; then
+  while IFS='=' read -r key value; do
+    [[ "${key}" =~ ^[A-Z_][A-Z0-9_]*$ ]] || continue
+    [[ -n "${!key:-}" ]] || export "${key}=${value}"
+  done < "${BOOT_ENV}"
+else
+  echo "bootcamp.env not found above ${HERE} - using config.env and the environment only" >&2
+fi
 
 # Default: the cync-los-ai-agents-service checkout that contains cync-agent-bootcamp/
 if [[ -z "${SERVICE_REPO:-}" ]]; then
