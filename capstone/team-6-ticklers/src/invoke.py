@@ -17,7 +17,10 @@ from dotenv import load_dotenv
 
 HERE = Path(__file__).resolve().parent
 load_dotenv(HERE / "config.env")
-BOOTCAMP = next(p for p in HERE.parents if (p / "setup" / "check_setup.py").exists())  # the cync-agent-bootcamp folder
+# The cync-agent-bootcamp folder if present; BOOTCAMP_ROOT overrides; otherwise this project's root.
+BOOTCAMP = Path(os.environ["BOOTCAMP_ROOT"]) if os.environ.get("BOOTCAMP_ROOT") else next(
+    (p for p in HERE.parents if (p / "setup" / "check_setup.py").exists()), HERE.parent
+)
 load_dotenv(BOOTCAMP / ".env")            # your TENANT_TOKEN
 load_dotenv(BOOTCAMP / "bootcamp.env")    # shared settings (AWS_REGION, ...)
 

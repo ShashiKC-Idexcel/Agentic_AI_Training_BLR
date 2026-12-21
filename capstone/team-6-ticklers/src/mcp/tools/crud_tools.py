@@ -149,7 +149,7 @@ def update_tickler(
     """
     if not tickler_id:
         return {"error": "tickler_id is required."}
-    args = {"ticklerId": tickler_id, **payload}
+    args = {"ticklerId": tickler_id, "payload": dict(payload or {})}
     gate = confirmation_gate(
         "update_tickler",
         args,
@@ -178,7 +178,7 @@ def update_tickler(
     current = current_resp.json()
     if isinstance(current, list) and current:
         current = current[0]
-    merged = {**(current if isinstance(current, dict) else {}), **payload}
+    merged = {**(current if isinstance(current, dict) else {}), **(payload or {})}
     return _write("PUT", f"/ticklers/{tickler_id}", merged, auth_token, tickler_id)
 
 
