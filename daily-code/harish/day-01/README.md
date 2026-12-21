@@ -113,3 +113,13 @@ laptop (poc-agents SSO) -> STS AssumeRole -> role in Bedrock account (3827735718
 3. Walk through the agent loop for question 1: what did the model send, what did your code run, what went back?
 
    - The model returned a `toolUse` request for `list_loans(status="open")`. Strands executed `list_loans("open")` in Python, got the 3 open loan dicts (`L-001`, `L-003`, `L-004`), sent them back to Bedrock as a `toolResult` message, and the model generated the final text answer from that result.
+
+---
+
+## Running `code/agent/main.py`
+
+`main.py` imports `AuthTokenHook` from `los_agents_common`, which is not on PyPI. Either install it
+(`pip install -e <cync-los-ai-agents-service>/shared/python/los_agents_common`) or clone
+`cync-los-ai-agents-service` next to `Agentic_AI_Training_BLR` so the fallback path resolves.
+The document chunking/ranking helpers are defined in `main.py`, and `search_docs` reads the policy
+files from `day-02/code/docs`.

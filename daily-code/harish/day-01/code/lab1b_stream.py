@@ -50,20 +50,23 @@ def stream_answer(question: str, think: bool) -> None:
     # Print time to first answer token, total time, stopReason and token usage at the end.
     response = client.converse_stream(**request)
 
-    for j, stream_event in enumerate(response["stream"]):
+    end1 = None
+    stop_reason = None
+    usage = None
+    for stream_event in response["stream"]:
         if "contentBlockDelta" in stream_event:
             delta = stream_event["contentBlockDelta"].get("delta", {})
             if "reasoningContent" in delta and "text" in delta["reasoningContent"]:
                 print(f"dimmed / prefixed [thinking] {delta['reasoningContent']['text']}")
             if "text" in delta:
+                if end1 is None and delta["text"]:
+                    end1 = time.monotonic()
                 print(delta["text"], end="", flush=True)
         if "messageStop" in stream_event:
             stop_reason = stream_event["messageStop"].get("stopReason")
         if "metadata" in stream_event and "usage" in stream_event["metadata"]:
             usage = stream_event["metadata"]["usage"]
-        if j==0:
-            end1 = time.monotonic()
-    print("Time to first answer token :", end1 - start)
+    print("Time to first answer token :", end1 - start if end1 is not None else "n/a (no answer text)")
     print("Total time :", time.monotonic() - start)
     print("stopReason ", stop_reason)
     print("Usage :", usage)
