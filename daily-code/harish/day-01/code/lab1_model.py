@@ -26,7 +26,7 @@ def model_account_session() -> boto3.Session:
     #         then build a boto3.Session from the returned Credentials and REGION.
     try:
         called_sts = boto3.client("sts").assume_role(RoleArn=ROLE_ARN, RoleSessionName=SESSION_NAME)["Credentials"]
-        session = boto3.Session(aws_access_key_id = called_sts["AccessKeyId"], aws_secret_access_key=called_sts["SecretAccessKey"], aws_session_token=called_sts["SessionToken"])
+        session = boto3.Session(aws_access_key_id = called_sts["AccessKeyId"], aws_secret_access_key=called_sts["SecretAccessKey"], aws_session_token=called_sts["SessionToken"], region_name=REGION)
         return session
     except:
         print("Error occurred in model_account_session")

@@ -15,8 +15,8 @@ import httpx
 import pytest
 from dotenv import load_dotenv
 
-STARTER = Path(__file__).resolve().parents[1]
-BOOTCAMP = next(p for p in STARTER.parents if (p / "setup" / "check_setup.py").exists())
+BOOTCAMP = Path(__file__).resolve().parents[4]
+STARTER = BOOTCAMP / "capstone" / "team-6-ticklers" / "src"
 sys.path.insert(0, str(STARTER / "mcp"))
 
 load_dotenv(BOOTCAMP / ".env")
@@ -78,7 +78,7 @@ def test_smoke_tool_to_los_api():
     from tools import read_tools
 
     bad = read_tools.get_tickler("1012501", auth_token="Bearer invalid-token")
-    assert "error" in bad
+    assert bad.get("error") == "Token expired or invalid - ask the user to sign in again."
 
 
 def test_smoke_agent_to_mcp_gateway():
@@ -105,7 +105,17 @@ def test_smoke_agent_to_mcp_gateway():
         next(ln[5:] for ln in resp.text.splitlines() if ln.startswith("data:"))
     )
     names = {t["name"].split("___")[-1] for t in payload["result"]["tools"]}
-    assert {"list_ticklers", "get_tickler", "create_tickler", "update_tickler"} <= names
+    assert {
+        "list_ticklers",
+        "get_tickler",
+        "browse_ticklers",
+        "get_tickler_comments",
+        "create_tickler",
+        "update_tickler",
+        "update_tickler_evaluation_comment",
+        "delete_tickler",
+        "token_check",
+    } <= names
 
 
 def test_smoke_client_to_runtime_streams():

@@ -46,7 +46,7 @@
       "description": "Write tool previews first, ends turn, and writes only after user confirmation.",
       "turns": [
         {
-          "user": "Create a tickler named 'Test Compliance Tickler' for entity XYZ0096239C with dueDate 2026-12-31 and evaluationFrequency Annual."
+          "user": "Create a tickler named 'Test Compliance Tickler' for entity XYZ0096239C with ticklerTypeId 1, evaluationFrequency 4 (evaluationFrequencyValue Annual), and dueDate 2026-12-31."
         },
         {
           "user": "Yes, go ahead."
@@ -62,7 +62,7 @@
       "description": "Changing a field before confirming produces a new preview rather than writing.",
       "turns": [
         {
-          "user": "Create a tickler named 'Test Compliance Tickler' for entity XYZ0096239C with dueDate 2026-12-31."
+          "user": "Create a tickler named 'Test Compliance Tickler' for entity XYZ0096239C with ticklerTypeId 1, evaluationFrequency 4 (evaluationFrequencyValue Annual), and dueDate 2026-12-31."
         },
         {
           "user": "Change the dueDate to 2027-01-15."

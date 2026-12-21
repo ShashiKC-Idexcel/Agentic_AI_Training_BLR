@@ -20,18 +20,20 @@ from mcp.client.streamable_http import streamable_http_client
 load_dotenv()                                # your .env: PARTICIPANT, TEAM_PREFIX, TENANT_TOKEN
 load_dotenv(find_dotenv("bootcamp.env"))     # shared settings: role, model, guardrail, region
 
-# Reuse your Lab 1 cross-account session (participants/<YOUR_NAME>/day-1/lab1_model.py).
-sys.path.append( str(Path(__file__).resolve().parents[1] / "day-1"))
+# Reuse your Lab 1 cross-account session (day-01/code/lab1_model.py).
+sys.path.append(str(Path(__file__).resolve().parents[1]))
 from lab1_model import model_account_session  # noqa: E402
 
-# los_agents_common lives in the service repo's shared/ folder (not installed in the env).
-sys.path.append(str(Path(__file__).resolve().parents[4] / "shared" / "python" / "los_agents_common"))
-from los_agents_common.agentcore.hooks import AuthTokenHook  # noqa: E402
+# los_agents_common is not on PyPI; it comes from cync-los-ai-agents-service. Install it with
+# `pip install -e <cync-los-ai-agents-service>/shared/python/los_agents_common`, or clone that repo
+# next to this one so the fallback path below resolves.
+try:
+    from los_agents_common.agentcore.hooks import AuthTokenHook  # noqa: E402
+except ImportError:
+    sys.path.append(str(Path(__file__).resolve().parents[6] / "cync-los-ai-agents-service" / "shared" / "python" / "los_agents_common"))
+    from los_agents_common.agentcore.hooks import AuthTokenHook  # noqa: E402
 
-sys.path.append(str(Path(__file__).resolve().parents[3] / "practice" / "exercises"))
-from ex11_chunk_and_rank import chunk_text, top_k as rank_top_k  # noqa: E402
-
-DOCS_DIR = Path(__file__).resolve().parents[1] / "docs"
+DOCS_DIR = Path(__file__).resolve().parents[3] / "day-02" / "code" / "docs"
 _BEDROCK_RUNTIME = None
 _DOC_INDEX: tuple[list[tuple[str, list[float]]], dict[str, str]] | None = None
 
@@ -48,6 +50,44 @@ def embed(text: str) -> list[float]:
         accept="application/json",
     )
     return json.loads(response["body"].read())["embedding"]
+
+
+def chunk_text(text: str, max_chars: int = 1000) -> list[str]:
+    """Split text into paragraph-aligned chunks of at most max_chars characters."""
+    chunks: list[str] = []
+    current = ""
+    for para in (p.strip() for p in text.split("\n\n")):
+        if not para:
+            continue
+        while len(para) > max_chars:
+            if current:
+                chunks.append(current)
+                current = ""
+            chunks.append(para[:max_chars])
+            para = para[max_chars:]
+        if current and len(current) + 2 + len(para) > max_chars:
+            chunks.append(current)
+            current = para
+        else:
+            current = f"{current}\n\n{para}" if current else para
+    if current:
+        chunks.append(current)
+    return chunks
+
+
+def _cosine(a: list[float], b: list[float]) -> float:
+    dot = sum(x * y for x, y in zip(a, b))
+    norm_a = sum(x * x for x in a) ** 0.5
+    norm_b = sum(y * y for y in b) ** 0.5
+    return dot / (norm_a * norm_b) if norm_a and norm_b else 0.0
+
+
+def rank_top_k(query_vec: list[float], items: list[tuple[str, list[float]]], k: int = 3,
+               min_score: float = 0.0) -> list[tuple[float, str]]:
+    """Return up to k (score, chunk) pairs with cosine similarity >= min_score, best first."""
+    scored = [(_cosine(query_vec, vec), chunk) for chunk, vec in items]
+    scored = [pair for pair in scored if pair[0] >= min_score]
+    return sorted(scored, key=lambda pair: pair[0], reverse=True)[:k]
 
 
 def _get_doc_index() -> tuple[list[tuple[str, list[float]]], dict[str, str]]:
@@ -190,6 +230,6 @@ if __name__ == "__main__":
     #build_agent()(question, invocation_state={"authToken": os.environ["TENANT_TOKEN"]})
     client = MCPClient(lambda: streamable_http_client("http://localhost:8000/mcp"))
     with client:
-        tools = client.list_tools_sync()
+        tools = client.list_tools_sync() + [search_docs]
         agent = Agent(model=build_agent().model, tools=tools, system_prompt=open(Path(__file__).resolve().parent / "prompts" / "system_prompt.txt").read(), hooks=[AuthTokenHook(inject_snake_case=True)])
         print(agent(question, invocation_state={"authToken": os.environ["TENANT_TOKEN"]}))
