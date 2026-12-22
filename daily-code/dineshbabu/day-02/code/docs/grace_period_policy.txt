@@ -1,0 +1,5 @@
+Demo policy (no customer data).
+
+Payment grace period: a payment received within 10 calendar days of the due date is not late.
+After the grace period a late fee of 5% of the missed instalment applies.
+Two late payments in 12 months trigger a review by the relationship manager.
